@@ -62,3 +62,6 @@ Hardware: 1× NVIDIA Tesla P100-PCIE-16GB (`sm_60`, 1328/715 MHz), Intel Xeon E5
   - `A0` (pre-restore): `93.0` floor / `105.6` med / `104.5` avg / `114.9` max tok/s (`1,066.1 tok/s` prefill, `4,655` slots).
   - `A1` (restored `kq_expert_sm60.cuh`): `91.9` floor / `115.6` med / `109.4` avg / `119.8` max tok/s (`1,066.5 tok/s` prefill, `4,655` slots).
   - **`B2` (deployed):** **`95.8`** floor / `111.8` med / **`113.0`** avg / **`131.4`** max tok/s (**`1,102.3 tok/s`** prefill, **`4,681` VRAM slots**).
+- **Dec 16 `qwen3.8-fn-nvfp4` A/B with PR #6/#7 (`Q38-B`: `STRATA_ROPE_TABLE_SKIP=1`, `STRATA_KV_STREAM_FAST=1`, `STRATA_RESIDENT_PLAN_FAST=1`, `STRATA_PF_FUSE_*=1`, `STRATA_GDN_CONVL2=1`, `--drop-cache`):**
+  - `Q38-A` (baseline): `43.4` floor / `50.4` med / `50.8` avg / `59.0` max tok/s (`513.4 tok/s` prefill, `3,363` slots).
+  - **`Q38-B` (deployed):** **`45.4`** floor / **`50.5`** med / **`51.0`** avg / **`59.9`** max tok/s (**`523.7 tok/s`** prefill, **`3,387` VRAM slots**).
