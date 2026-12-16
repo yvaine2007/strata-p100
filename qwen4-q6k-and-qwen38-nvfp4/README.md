@@ -34,6 +34,12 @@ New Pascal `sm_60` CUDA and Haswell AVX2 CPU kernels, runtime optimizations, and
   - `STRATA_MTP_PENALTY=1` / `STRATA_MTP_PENALTY_TEMP` + `coupled_split_part_kernel` (device `top_k` from `*dp`, ~3× faster per draft step) + `STRATA_SPEC_PROB_MIN_P`.
   - `STRATA_ZERO_ATTN_HEADS` (e.g. `39:9,12` on Qwen4 `Q6_K` QUASAR-QAT) + contiguous `NativeDense` shard/HC slabs.
   - Multi-GPU `--layer-split` + `--draft dflash2` deferred-draft fix (`engine/src/program/generate.cpp`): routes `df2_deferred` `df2.context()` and `df2.draft()` calls through `df2_win_taps(dfr_n, err)` instead of stage 0's `ver.tap_dev()`, preventing `dflash2: the taps buffer moved after capture` / illegal memory access crashes when `STRATA_DF2_LOOKUP_SKIP>0` fires on 2+ GPUs.
+  - **Ported `@Darkstarrd-dev` PR #6/#7 `sm_60` & VRAM/streaming wins (A/B verified on `qwen4-q6-k`):**
+    - `STRATA_ROPE_TABLE_SKIP=1` (`src/rope_table_skip.hpp`, `layer.cpp`, `native_rope.cu`): omits `cos_tab`/`sin_tab` when native RoPE + indexer run on-device, reclaiming `64.0 MiB` VRAM (`4,655 → 4,681` resident `Q6_K` expert cache slots).
+    - `STRATA_KV_STREAM_FAST=1` (`src/host_ranges.hpp`, `src/kv_stream.cu`): zero-spill 128-bit vectorized KV streaming without integer division or serial PCIe waits.
+    - `F2I.U8.F16.TRUNC` `sm_60` fix (`src/fused_gr.cu`, `s2_expert_grouped.cu` via `f16_bits.hpp`).
+    - MTP single-stream opts (`mtp.hpp`, `mtp.cpp`): `STRATA_MTP_PRIORITY=1`, `native_mmvq_pair`, `mtp_greedy_select_prob` (guarded when `STRATA_MTP_PENALTY` is off; `STRATA_MTP_FUSE_HEAD_GR=0` kept in `qwen4-35b-q6_k.json`).
+    - `sm_60` decode/prefill micro-opts: `STRATA_RESIDENT_PLAN_FAST=1`, `combine_k_vec4`, 2048-wide `bf16` aux CTA, and fused prefill (`STRATA_PF_FUSE_COMBINE_WRITE=1`, `STRATA_PF_FUSE_INJECT=1`, `STRATA_PF_SG_DOT=1`, `STRATA_GDN_CONVL2=1`).
   - `dequant_wide_on()` enabled on `sm_60` (`dequant_bf16.cu`), `gdn_ab_body` `n == 2048` unroll (`verify_kernels.cu`), and `native_swiglu_quantize_q8_1` (`shared_expert.cu`).
 
 ---
@@ -74,7 +80,7 @@ Then build for **Qwen4 (`q4_lite`)** and/or **Qwen3.8-Flash-Next (`flash_next`)*
 ## Contents
 
 - `patches/`: `01-strata-0.2.25-qwen4-qwen38-dec16-full.patch`, `02-p100-sm60-qwen4-qwen38-dec16-kernels.patch`, `03-dec08-dec16-incremental-over-dec07.patch`
-- `src/`: standalone copies of `kq_expert_sm60.cuh`, `nvfp4_avx2.cpp`, `qsa_attn_sm60.cuh`, `qsa_decode_attn.cu`, `q8_sm60.cuh`, `kq_dots_avx2.{hpp,cpp}`, `kq_avx2.cpp`, `iq_avx2.cpp`, `fused_gr.cu`, `iq_kernels.cu`, `sampler.cu`, `verify_kernels.cu`, `native_dense_zero_heads_test.cpp`
+- `src/`: standalone copies of `kq_expert_sm60.cuh`, `nvfp4_avx2.cpp`, `qsa_attn_sm60.cuh`, `qsa_decode_attn.cu`, `q8_sm60.cuh`, `kq_dots_avx2.{hpp,cpp}`, `kq_avx2.cpp`, `iq_avx2.cpp`, `fused_gr.cu`, `iq_kernels.cu`, `kv_stream.cu`, `rope_table_skip.hpp`, `host_ranges.hpp`, `sampler.cu`, `verify_kernels.cu`, `native_dense_zero_heads_test.cpp`
 - `run/`: `qwen4-35b-q6_k.json`, `qwen38-nvfp4-gptq.json`
 - `llama-swap/qwen4-qwen38-entry.yaml`: drop-in `llama-swap` entries for `qwen3.8-fn-nvfp4` and `qwen4-q6-k`
 - `bin/strata-drop-cache`: updated page-cache dropper

@@ -58,3 +58,7 @@ Hardware: 1× NVIDIA Tesla P100-PCIE-16GB (`sm_60`, 1328/715 MHz), Intel Xeon E5
   - `prose_sampled`: `47.4 tok/s` (`77.6%` draft acc)
   - **6-Case Summary:** `46.6` floor / `48.5` med / `50.0` avg / `58.1` max tok/s (and `518.9 tok/s` on a `78,263`-token prompt in live serving logs).
 - **Dec 16 `qwen4-q6-k` `bench_both.py` (`post_qwen4.json` with `q8_sm60.cuh` `HFMA2` + coalesced `Q6_K` dequant + `dequant_bf16` `sm_60`):** `89.6` floor / `111.1` med / `107.5` avg / `119.7` max tok/s (`1,066.9 tok/s` 6.5K prefill, up from `baseline_qwen4.json` `107.2` med / `106.5` avg).
+- **Dec 16 `qwen4-q6-k` A/B with PR #6/#7 (`B2`: `STRATA_ROPE_TABLE_SKIP=1`, `STRATA_KV_STREAM_FAST=1`, `STRATA_MTP_PRIORITY=1`, `STRATA_MTP_FUSE_HEAD_GR=0`, `STRATA_RESIDENT_PLAN_FAST=1`, `STRATA_PF_FUSE_*=1`, `STRATA_GDN_CONVL2=1`, `--drop-cache`):**
+  - `A0` (pre-restore): `93.0` floor / `105.6` med / `104.5` avg / `114.9` max tok/s (`1,066.1 tok/s` prefill, `4,655` slots).
+  - `A1` (restored `kq_expert_sm60.cuh`): `91.9` floor / `115.6` med / `109.4` avg / `119.8` max tok/s (`1,066.5 tok/s` prefill, `4,655` slots).
+  - **`B2` (deployed):** **`95.8`** floor / `111.8` med / **`113.0`** avg / **`131.4`** max tok/s (**`1,102.3 tok/s`** prefill, **`4,681` VRAM slots**).

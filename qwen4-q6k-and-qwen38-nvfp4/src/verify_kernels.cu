@@ -1861,12 +1861,110 @@ __global__ void copy_or_zero_kernel(float4* __restrict__ dst, const volatile flo
     for (long long i = (long long) blockIdx.x * blockDim.x + threadIdx.x; i < n4; i += (long long) gridDim.x * blockDim.x)
         dst[i] = zero ? make_float4(0.f, 0.f, 0.f, 0.f) : const_cast<const float4*>(src)[i];
 }
+#if !defined(__HIPCC__)
+// Expert-indexed plan (a0d31c38, STRATA_RESIDENT_PLAN_FAST=1|2): preserves row order within each expert.
+// The 40-word mask covers 1280 entries and keeps total static shared memory below 48 KiB (44,036 B, sm_60-safe).
+template <bool Partial>
+__global__ void __launch_bounds__(256) resident_plan_indexed_kernel(
+        const int32_t* __restrict__ ids, int n, int k, const int32_t* __restrict__ res,
+        int n_expert, const uint8_t* cache_base, const unsigned long long* slot_off,
+        long long blob, int32_t* __restrict__ pl, long long capx, uint32_t* skip,
+        uint32_t ring, volatile uint32_t* plan_err, int mode) {
+    __shared__ uint32_t mask[256][40];
+    __shared__ int first[256], count[256], offset[256], bad;
+    const int tid = threadIdx.x;
+    for (int i = tid; i < 256 * 40; i += 256) mask[i / 40][i % 40] = 0;
+    first[tid] = 0x7fffffff;
+    if (tid == 0) bad = 0;
+    __syncthreads();
+    for (int i = tid; i < n; i += 256) {
+        const int e = ids[i];
+        const int slot = e >= 0 && e < n_expert ? res[e] : -1;
+        if (slot >= 0) {
+            atomicMin(&first[e], i);
+            atomicOr(&mask[e][i >> 5], 1u << (i & 31));
+        } else if constexpr (!Partial) atomicOr(&bad, 1);
+    }
+    __syncthreads();
+    if constexpr (!Partial) {
+        if (bad) {
+            if (tid == 0 && skip) *skip = 0;
+            if (tid == 0 && !skip) {
+                pl[0] = pl[1] = pl[2] = 0;
+                if (plan_err) { *plan_err = 1; __threadfence_system(); }
+            }
+            return;
+        }
+    }
+    int c = 0;
+    const int nw = (n + 31) >> 5;
+    for (int w = 0; w < nw; ++w) c += __popc(mask[tid][w]);
+    count[tid] = c;
+    __syncthreads();
+    int g = 0, off = 0;
+    if (c) for (int e = 0; e < n_expert; ++e) {
+        const int other = count[e];
+        const bool before = other && (mode == 2 ?
+            (other > c || (other == c && first[e] < first[tid])) : first[e] < first[tid]);
+        if (before) { ++g; off += other; }
+    }
+    offset[tid] = off;
+    __syncthreads();
+    int32_t* start = pl + 4;
+    int32_t* dst = start + capx + 1;
+    int32_t* tok = dst + capx;
+    const long long ptr_off = ((4 + (capx + 1) + 2 * capx) + 1) & ~1ll;
+    auto* ptr = reinterpret_cast<unsigned long long*>(pl + ptr_off);
+    int32_t* start2 = pl + ptr_off + 4 * capx;
+    if (c) {
+        const int slot = res[tid];
+        ptr[g] = (unsigned long long)(cache_base + (slot_off ? (size_t)slot_off[slot] : (size_t)slot * (size_t)blob));
+        start[g] = off;
+    }
+    if (tid == 0) {
+        int groups = 0, entries = 0;
+        for (int e = 0; e < n_expert; ++e) { groups += count[e] != 0; entries += count[e]; }
+        start[groups] = entries; start2[0] = entries;
+        pl[0] = groups; pl[1] = entries; pl[2] = 0;
+    }
+    for (int i = tid; i < n; i += 256) {
+        const int e = ids[i];
+        if (e < 0 || e >= n_expert || res[e] < 0) continue;
+        const int word = i >> 5, bit = i & 31;
+        int rank = __popc(mask[e][word] & ((1u << bit) - 1u));
+        for (int w = 0; w < word; ++w) rank += __popc(mask[e][w]);
+        const int pos = offset[e] + rank;
+        dst[pos] = i; tok[pos] = i / k;
+    }
+    __threadfence();
+    __syncthreads();
+    if (tid == 0 && skip) *skip = ring;
+}
+
+inline int resident_plan_fast_mode() {
+    const char* value = std::getenv("STRATA_RESIDENT_PLAN_FAST");
+    return value && value[0] == '1' && !value[1] ? 1 : value && value[0] == '2' && !value[1] ? 2 : 0;
+}
+#endif
 }  // namespace
 
 void resident_plan(const int32_t* ids, int n_entries, int k, const int32_t* res_layer, int n_expert,
                    const uint8_t* cache_base, const unsigned long long* slot_off, long long blob, int32_t* plan,
                    long long capx, uint32_t* skip, uint32_t ring, void* stream, uint32_t* plan_err,
                    bool allow_partial) {
+#if !defined(__HIPCC__)
+    if (const int fast = resident_plan_fast_mode(); fast != 0 && n_expert <= 256 && n_entries <= 1280) {
+        if (allow_partial) {
+            resident_plan_indexed_kernel<true><<<1, 256, 0, (cudaStream_t) stream>>>(
+                ids, n_entries, k, res_layer, n_expert, cache_base, slot_off, blob, plan, capx, skip, ring, plan_err, fast);
+        } else {
+            resident_plan_indexed_kernel<false><<<1, 256, 0, (cudaStream_t) stream>>>(
+                ids, n_entries, k, res_layer, n_expert, cache_base, slot_off, blob, plan, capx, skip, ring, plan_err, fast);
+        }
+        check("resident_plan");
+        return;
+    }
+#endif
     if (allow_partial) {
         if (n_entries > kResidentPlanNarrow) {
             if (kResidentPlanMax > kResidentPlanNarrow && n_entries <= kResidentPlanMax)
@@ -1899,6 +1997,14 @@ void resident_plan(const int32_t* ids, int n_entries, int k, const int32_t* res_
 void resident_hits_plan(const int32_t* ids, int n_entries, int k, const int32_t* res_layer, int n_expert,
                         const uint8_t* cache_base, const unsigned long long* slot_off, long long blob, int32_t* plan,
                         long long capx, void* stream) {
+#if !defined(__HIPCC__)
+    if (const int fast = resident_plan_fast_mode(); fast != 0 && n_expert <= 256 && n_entries <= 1280) {
+        resident_plan_indexed_kernel<true><<<1, 256, 0, (cudaStream_t) stream>>>(
+            ids, n_entries, k, res_layer, n_expert, cache_base, slot_off, blob, plan, capx, nullptr, 0, nullptr, fast);
+        check("resident_hits_plan");
+        return;
+    }
+#endif
     if (n_entries > kResidentPlanNarrow) {
         if (kResidentPlanMax > kResidentPlanNarrow && n_entries <= kResidentPlanMax)
             resident_hits_plan_kernel<kResidentPlanMax><<<1, kResidentPlanMax, 0, (cudaStream_t) stream>>>(
@@ -1913,6 +2019,169 @@ void resident_hits_plan(const int32_t* ids, int n_entries, int k, const int32_t*
     }
     check("resident_hits_plan");
 }
+
+#if !defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+namespace {
+constexpr int kMtpPickBlocks = 32;
+constexpr int kMtpPickThreads = 256;
+
+struct MtpPickScratch {
+    unsigned counter;
+    unsigned pad[3];
+    float v[kMtpPickBlocks];
+    int idx[kMtpPickBlocks];
+    float sum[kMtpPickBlocks];
+};
+static_assert(sizeof(MtpPickScratch) <= sizeof(ArgRow), "MtpPickScratch must fit in argmax_rows_scratch_bytes(1)");
+
+__device__ __forceinline__ void mtp_merge_pick(float& av, int& ai, float& as,
+                                               float ov, int oi, float os, int none) {
+    if (oi >= none) return;
+    if (ai >= none) { av = ov; ai = oi; as = os; return; }
+    if (ov > av) {
+        as = as * __expf(av - ov) + os;
+        av = ov;
+        ai = oi;
+    } else if (ov == av) {
+        if (oi < ai) ai = oi;
+        as += os;
+    } else {
+        as += os * __expf(ov - av);
+    }
+}
+
+__device__ __forceinline__ void mtp_scan_elem(float x, int i, int n_vocab, float& bv, int& bi, float& bs) {
+    if (x > bv) {
+        bs = (bi < n_vocab ? bs * __expf(bv - x) : 0.0f) + 1.0f;
+        bv = x;
+        bi = i;
+    } else if (bi < n_vocab) {
+        if (x == bv) {
+            if (i < bi) bi = i;
+            bs += 1.0f;
+        } else {
+            bs += __expf(x - bv);
+        }
+    }
+}
+
+__device__ __forceinline__ void mtp_copy_r_and_publish(const float* __restrict__ R_src, int64_t R_stride,
+                                                       const int32_t* __restrict__ row_dev, float* __restrict__ R_dst,
+                                                       const int32_t* __restrict__ dvocab,
+                                                       int32_t* __restrict__ out_ids, float* __restrict__ out_probs,
+                                                       int32_t* __restrict__ tok_dst, int32_t* __restrict__ m_out,
+                                                       int j, float* __restrict__ m_prob,
+                                                       int32_t raw_tok, float prob, int t, int nt) {
+    if (R_src != nullptr && R_dst != nullptr && row_dev != nullptr && R_stride > 0) {
+        const int row = *row_dev;
+        const float* src_row = R_src + (size_t) row * (size_t) R_stride;
+        if ((R_stride & 3) == 0 && (((uintptr_t) src_row | (uintptr_t) R_dst) & 15u) == 0) {
+            const int64_t n4 = R_stride >> 2;
+            const float4* s4 = reinterpret_cast<const float4*>(src_row);
+            float4* d4 = reinterpret_cast<float4*>(R_dst);
+            for (int64_t i = t; i < n4; i += nt) d4[i] = s4[i];
+        } else {
+            for (int64_t i = t; i < R_stride; i += nt) R_dst[i] = src_row[i];
+        }
+    }
+    __syncthreads();
+    if (t == 0) {
+        const int32_t tok = (dvocab != nullptr && raw_tok >= 0) ? dvocab[raw_tok] : raw_tok;
+        if (out_ids != nullptr) out_ids[0] = tok;
+        if (out_probs != nullptr) out_probs[0] = prob;
+        if (tok_dst != nullptr) *tok_dst = tok;
+        if (m_prob != nullptr) ((volatile float*) m_prob)[j] = prob;
+        __threadfence_system();
+        if (m_out != nullptr) ((volatile int32_t*) m_out)[j] = tok;
+    }
+}
+
+__global__ void __launch_bounds__(kMtpPickThreads)
+mtp_greedy_select_prob_kernel(const float* __restrict__ logits, int n_vocab,
+                              const int32_t* __restrict__ dvocab,
+                              const float* __restrict__ R_src, int64_t R_stride,
+                              const int32_t* __restrict__ row_dev, float* __restrict__ R_dst,
+                              int32_t* __restrict__ out_ids, float* __restrict__ out_probs,
+                              int32_t* __restrict__ tok_dst, int32_t* __restrict__ m_out,
+                              int j, float* __restrict__ m_prob,
+                              MtpPickScratch* __restrict__ sc) {
+    const int b = (int) blockIdx.x;
+    const int t = (int) threadIdx.x;
+    const int tid = b * kMtpPickThreads + t;
+    constexpr int kStride = kMtpPickBlocks * kMtpPickThreads;
+    float bv = __int_as_float(0xff800000);
+    int bi = n_vocab;
+    float bs = 0.0f;
+    for (int i = tid; i < n_vocab; i += kStride) mtp_scan_elem(logits[i], i, n_vocab, bv, bi, bs);
+    for (int off = 16; off > 0; off >>= 1) {
+        const float ov = __shfl_down_sync(0xffffffffu, bv, off);
+        const int oi = __shfl_down_sync(0xffffffffu, bi, off);
+        const float os = __shfl_down_sync(0xffffffffu, bs, off);
+        mtp_merge_pick(bv, bi, bs, ov, oi, os, n_vocab);
+    }
+    __shared__ float sv[8];
+    __shared__ int si[8];
+    __shared__ float ss[8];
+    const int warp = t >> 5, lane = t & 31;
+    if (lane == 0) { sv[warp] = bv; si[warp] = bi; ss[warp] = bs; }
+    __syncthreads();
+    if (warp == 0) {
+        bv = lane < 8 ? sv[lane] : __int_as_float(0xff800000);
+        bi = lane < 8 ? si[lane] : n_vocab;
+        bs = lane < 8 ? ss[lane] : 0.0f;
+        for (int off = 4; off > 0; off >>= 1) {
+            const float ov = __shfl_down_sync(0xffffffffu, bv, off);
+            const int oi = __shfl_down_sync(0xffffffffu, bi, off);
+            const float os = __shfl_down_sync(0xffffffffu, bs, off);
+            mtp_merge_pick(bv, bi, bs, ov, oi, os, n_vocab);
+        }
+    }
+    __shared__ bool last;
+    if (t == 0) {
+        sc->v[b] = bv; sc->idx[b] = bi; sc->sum[b] = bs;
+        __threadfence();
+        last = atomicAdd(&sc->counter, 1u) == (unsigned) (kMtpPickBlocks - 1);
+    }
+    __syncthreads();
+    if (!last) return;
+    __threadfence();
+    if (warp == 0) {
+        bv = ((volatile const float*) sc->v)[lane];
+        bi = ((volatile const int*) sc->idx)[lane];
+        bs = ((volatile const float*) sc->sum)[lane];
+        for (int off = 16; off > 0; off >>= 1) {
+            const float ov = __shfl_down_sync(0xffffffffu, bv, off);
+            const int oi = __shfl_down_sync(0xffffffffu, bi, off);
+            const float os = __shfl_down_sync(0xffffffffu, bs, off);
+            mtp_merge_pick(bv, bi, bs, ov, oi, os, n_vocab);
+        }
+        if (lane == 0) {
+            sc->counter = 0;
+            si[0] = bi < n_vocab ? bi : 0;
+            ss[0] = (bi < n_vocab && bs > 0.0f) ? (1.0f / bs) : 0.0f;
+        }
+    }
+    __syncthreads();
+    mtp_copy_r_and_publish(R_src, R_stride, row_dev, R_dst, dvocab, out_ids, out_probs, tok_dst,
+                           m_out, j, m_prob, si[0], ss[0], t, kMtpPickThreads);
+}
+}  // namespace
+
+void mtp_greedy_select_prob(const float* logits, int n_vocab, const int32_t* dvocab,
+                            const float* R_src, int64_t R_stride, const int32_t* row_dev,
+                            float* R_dst, int32_t* out_ids, float* out_probs,
+                            int32_t* tok_dst, int32_t* m_out, int j, float* m_prob,
+                            void* scratch, void* stream) {
+    if (n_vocab <= 0 || logits == nullptr || scratch == nullptr) return;
+    mtp_greedy_select_prob_kernel<<<kMtpPickBlocks, kMtpPickThreads, 0, (cudaStream_t) stream>>>(
+        logits, n_vocab, dvocab, R_src, R_stride, row_dev, R_dst, out_ids, out_probs,
+        tok_dst, m_out, j, m_prob, (MtpPickScratch*) scratch);
+    check("mtp_greedy_select_prob");
+}
+#else
+void mtp_greedy_select_prob(const float*, int, const int32_t*, const float*, int64_t, const int32_t*,
+                            float*, int32_t*, float*, int32_t*, int32_t*, int, float*, void*, void*) {}
+#endif
 void route_tail_renorm(const int32_t* ids, float* weights, const int32_t* res_layer, int n_tok, int k, int n_expert,
                        int tail_rank, void* stream) {
     const int n_entries = n_tok * k;
