@@ -1,0 +1,16 @@
+include/strata/core/dflash2.hpp
+include/strata/kernels/dflash2.hpp
+include/strata/kernels/native_mmvq.hpp
+include/strata/kernels/verify_kernels.hpp
+src/core/dflash2.cpp
+src/core/native_dense.cpp
+src/core/native_head.cpp
+src/core/verify.cpp
+src/kernels/cuda/dequant_bf16.cu
+src/kernels/cuda/dflash2.cu
+src/kernels/cuda/fused_gr.cu
+src/kernels/cuda/kq_dense_sm60.cuh
+src/kernels/cuda/native_mmvq.cu
+src/kernels/cuda/verify_kernels.cu
+src/prefill/prefill.cpp
+src/program/generate.cpp

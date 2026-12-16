@@ -6,16 +6,31 @@ Everything here was measured on one machine:
 - **Software:** Ubuntu 24.04, CUDA 12.9.
 - **Serving:** the models are served one at a time through llama-swap.
 
-There are four setups (Strata setups built on top of [Niko1221/Strata](https://github.com/Niko1221/Strata) — full credit to Niko for the Strata engine and Qwen4 `q4_lite` support):
+There are six setups (Strata setups built on top of [Niko1221/Strata](https://github.com/Niko1221/Strata) — full credit to Niko for the Strata engine and Qwen4 `q4_lite` support):
 
 | Folder | Model | Engine | Speed on this machine |
 | --- | --- | --- | --- |
+| `qwen4-q6k-and-qwen38-nvfp4/` | **Dec 8–16 Updates: Qwen4-35B-A3B `QUASAR-QAT Q6_K` + Qwen3.8-Flash-Next `NVFP4-GPTQ`** (DFlash2 / Dec 7 MTP + BF16 PLE + CPU vision) | Strata `0.2.25` (`q4_lite` & `flash_next`) + Mapping-B `LDG.128` `Q6_K`, `sm_60` `NVFP4` XMAD, L1D 2-row AVX2 `NVFP4` & `Q6_K`/`Q4_K`/`Q5_1`, `G=12` `HFMA2` decode attn, `LR=320` `HFMA2` `HC_Q8`, `Q8_0` `HFMA2` GEMV, `STRATA_MTP_PENALTY`, `STRATA_ZERO_ATTN_HEADS` | **Qwen4 `Q6_K`: 121.6 tok/s greedy avg (130.7 med, 139.6 max) / 116.4 tok/s sampled avg**, **1,075–1,179 tok/s pp**; **Qwen3.8 `NVFP4-GPTQ`: 55.6 tok/s avg (58.9 med, 66.6 max)**, **450–534 tok/s pp** |
+| `qwen38-strata-0.2.11-dec11/` | **Dec 8–11 Updates: Qwen3.8-Flash-Next on Strata 0.2.11** | Strata `0.2.11` + `STRATA_Q6_INPLACE=1` (`539 GB/s` `Q6_K` `LDG.128`), `LR=320` `HFMA2` `HC_Q8`, `STRATA_DF2_SPEC_PROB=1` + Viterbi + penalties, `STRATA_L2_PF=1` | Incremental `-p1` & full patches over `looped-qwen38-iq3s/` / pristine `0.2.11` |
 | `qwen4 35b a3b patches/` | **Qwen4-35B-A3B `UD-Q4_K_XL`, `UD-Q6_K_XL`, & `Q8_0`** (Unsloth + Engram in RAM + Dec 7 Unsloth MTP `IQ4_NL` or RadixArk DFlash2 + CPU vision) | Strata `0.2.25` (`q4_lite`) + custom `sm_60` XMAD/HFMA2, `Q8_0` in-place, `HFMA2` FlashDecoding int8 attn, & AVX2 `Q6_K`/`Q8_0` kernels | **Q4/Q6: 108–109 tok/s avg**, **Q8 + Dec 7 MTP: ~103–119 tok/s short/code & ~95–96 tok/s sustained at 64K–128K ctx**, **1,125–1,186 tok/s long prompt** (256K ctx) |
 | `inkling2/` | Inkling-2-Mini, ISTA-DASLab GSQ-RCO IQ3_S (+ DFlash 2) | PolyStrata fork + P100 kernels & FP16 prefill | 55–80 tok/s decode, 378–532 tok/s prompt reading (5.6K–90K) |
 | `smart-iq3s/` | Swift 1.5 Qwen3.8-Flash-Next IQ3_S_G8 (UkisAI GSQ-RCO) & UD-Q5_K_XL | Strata 0.2.11 + sm_60 kernels | ~46–80 tok/s decode (62.3 median across tasks with DFlash 2), ~660 tok/s prompt |
 | `looped-qwen38-iq3s/` | **Looped-Qwen3.8-Flash-Next (`T=2`)** IQ3_S (ISTA-DASLab GSQ-RCO + `alesha-pro` 268 MB adapter + DFlash 2) | Strata 0.2.11 + custom `sm_60` FP16 loop kernels | 33.2–51.5 tok/s decode (40.8 median / 41.6 avg), ~410–414 tok/s prompt (10K–18K) |
 
-`llama-swap-config.yaml` is the whole llama-swap config these are served from (`smart`, `smart-ista`, `smart-q5`, `smart-abliterated`, `inkling`, `qwen4`, `qwen4-q6`, and `qwen4-q8`). The API key is not in it: it is read from the environment (`${env.STRATA_KEY}`).
+`llama-swap-config.yaml` is the whole llama-swap config these are served from (`smart`, `smart-ista`, `smart-q5`, `smart-abliterated`, `inkling`, `qwen4`, `qwen4-q6`, and `qwen4-q8`). The API key is not in it: it is read from the environment (`${env.STRATA_KEY}`). See `qwen4-q6k-and-qwen38-nvfp4/llama-swap/qwen4-qwen38-entry.yaml` for the newer `qwen3.8-fn-nvfp4` and `qwen4-q6-k` entries.
+
+## `qwen4-q6k-and-qwen38-nvfp4/` - Dec 8–16 Updates: Qwen4 `QUASAR-QAT Q6_K` & Qwen3.8-Flash-Next `NVFP4-GPTQ` on Strata 0.2.25
+
+Added in a new folder so `qwen4 35b a3b patches/` stays intact:
+- **`patches/`**: `01-strata-0.2.25-qwen4-qwen38-dec16-full.patch` (full `-p1` patch on `v0.2.25` `781d7d5`), `02-p100-sm60-qwen4-qwen38-dec16-kernels.patch` (on top of upstream Qwen4 PRs `b21b75e`), and `03-dec08-dec16-incremental-over-dec07.patch` (clean incremental upgrade over `qwen4 35b a3b patches/`).
+- **New `sm_60` CUDA & AVX2 CPU kernels:** Pascal `sm_60` `NVFP4` (`type == 40`) XMAD GPU experts + coalesced `__half2` prefill dequant, L1D-prepacked 2-row AVX2 `NVFP4` CPU kernels (`nvfp4_avx2.cpp`), Mapping-B `LDG.128` XMAD `Q6_K` GPU experts (`gu_q6k_kernel_sm60` / `down_q6k_512_kernel_sm60`) + coalesced `Q6_K` dequant, `G=12` `HFMA2` FlashDecoding `int8` decode attention (`qsa_attn_sm60.cuh`), `LR=320, Q8_KC=640` `HFMA2` `HC_Q8` (`fused_gr.cu`), `HFMA2` in-place `Q8_0` dense/head GEMV (`q8_sm60.cuh`), 2-row pre-packed AVX2 `Q6_K`/`Q4_K`/`Q5_1` CPU experts (`kq_dots_avx2.cpp`), `STRATA_MTP_HC_Q8`, `STRATA_MTP_PENALTY=1`, device-`top_k` `coupled_split_part_kernel`, and `STRATA_ZERO_ATTN_HEADS`.
+- **`run/` & `llama-swap/`**: tuned `qwen4-35b-q6_k.json`, `qwen38-nvfp4-gptq.json`, `qwen4-qwen38-entry.yaml`, `build-flags.txt`, and `REPORT.md`.
+
+## `qwen38-strata-0.2.11-dec11/` - Dec 8–11 Qwen3.8-Flash-Next Updates on Strata 0.2.11
+
+Added separately from `smart-iq3s/` and `looped-qwen38-iq3s/`:
+- **`patches/`**: `strata-0.2.11-dec08-dec11-incremental.patch` (on top of `looped-qwen38-iq3s/strata-0.2.11-p100-looped-full.patch`) and `strata-0.2.11-p100-dec11-full.patch` (on pristine `0.2.11`).
+- **Includes:** `STRATA_Q6_INPLACE=1` (`kernel_q6p_xmad` `539 GB/s` + `kernel_q6p_hfma2`), `LR=320, Q8_KC=640` `HFMA2` `HC_Q8`, `STRATA_DF2_SPEC_PROB=1` + Viterbi lookahead + penalties, and `STRATA_L2_PF=1`.
 
 ## `qwen4 35b a3b patches/` - Qwen4-35B-A3B `UD-Q4_K_XL`, `UD-Q6_K_XL`, & `Q8_0` + Dec 7 MTP / DFlash2 on Strata 0.2.25 (Plug-and-Play)
 

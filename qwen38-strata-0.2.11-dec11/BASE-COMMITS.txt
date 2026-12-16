@@ -1,0 +1,3 @@
+Base engine: Strata 0.2.11 + looped-qwen38-iq3s/strata-0.2.11-p100-looped-full.patch (Dec 3)
+Incremental patch: patches/strata-0.2.11-dec08-dec11-incremental.patch (16 files, +2226/-54, applies cleanly on top of looped-qwen38-iq3s/strata-0.2.11-p100-looped-full.patch)
+Full patch:        patches/strata-0.2.11-p100-dec11-full.patch (applies cleanly on pristine Strata 0.2.11)

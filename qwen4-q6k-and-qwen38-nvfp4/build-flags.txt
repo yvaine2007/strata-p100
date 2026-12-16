@@ -1,0 +1,33 @@
+# Strata 0.2.25 build flags for Tesla P100 (sm_60, CUDA 12.x — CUDA 13+ dropped sm_60)
+
+# 1) Qwen4-35B-A3B build (STRATA_GEOMETRY=q4_lite)
+cmake -S engine -B build-q4lite-sm60 -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_COMPILER=/path/to/cuda-12.9/bin/nvcc \
+  -DCMAKE_CUDA_ARCHITECTURES=60 \
+  -DSTRATA_ENABLE_CUDA=ON \
+  -DSTRATA_EXPERIMENTAL_SM60=ON \
+  -DSTRATA_NATIVE_EXPERTS=ON \
+  -DSTRATA_Q6K_EXPERTS=ON \
+  -DSTRATA_BUILD_TESTS=OFF \
+  -DSTRATA_GEOMETRY=q4_lite
+ninja -C build-q4lite-sm60 strata -j $(nproc)
+
+# 2) Qwen3.8-Flash-Next build (STRATA_GEOMETRY=flash_next)
+cmake -S engine -B build-flashnext-sm60 -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_COMPILER=/path/to/cuda-12.9/bin/nvcc \
+  -DCMAKE_CUDA_ARCHITECTURES=60 \
+  -DSTRATA_ENABLE_CUDA=ON \
+  -DSTRATA_EXPERIMENTAL_SM60=ON \
+  -DSTRATA_NATIVE_EXPERTS=ON \
+  -DSTRATA_Q6K_EXPERTS=ON \
+  -DSTRATA_BUILD_TESTS=OFF \
+  -DSTRATA_GEOMETRY=flash_next
+ninja -C build-flashnext-sm60 strata -j $(nproc)
+
+# 3) Own-tower CPU vision encoder (optional, shared)
+cmake -S terminal/tools/vision -B build-vision -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DSTRATA_PORTABLE=OFF
+ninja -C build-vision strata-vision -j $(nproc)

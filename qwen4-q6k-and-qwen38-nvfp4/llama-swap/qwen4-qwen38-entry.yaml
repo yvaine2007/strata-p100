@@ -1,0 +1,35 @@
+  qwen3.8-fn-nvfp4:
+    name: "Qwen3.8 FN NVFP4: Qwen3.8-Flash-Next NVFP4-GPTQ (P100 sm_60)"
+    description: "Maximilian228 NVFP4-GPTQ + BF16 PLE on Strata 0.2.25 with custom Pascal sm_60 NVFP4 XMAD GPU kernels (3,390 VRAM slots), L1D-prepacked 2-row AVX2 NVFP4 CPU kernels, GP100 HFMA2 FlashDecoding int8 decode attention, DFlash2 drafter (--spec 6 --draft-conf 0.65), and exact TAIL_SKIP=0. Quality vs UD-Q5_K_XL: 91.21% top-1, 0.0718 KL (3.913 PPL). Speed: 55.6 tok/s avg (45.8-66.6 tok/s, 58.9 med), ~450-534 tok/s long prefill, reads pictures."
+    cmd: /path/to/strata-launch-qwen4 /path/to/qwen38-nvfp4-gptq.json ${PORT}
+    env:
+      - "STRATA_ALLOWED_HOSTS=localhost,127.0.0.1"
+      - "STRATA_LAUNCH_MIN_AVAIL_GB=88"
+    aliases:
+      - "nvfp4"
+      - "qwen3.8-nvfp4"
+      - "qwen3.8-fn-best"
+      - "qwen3.8"
+    ttl: 0
+  qwen4-q6-k:
+    name: "Qwen4 Q6_K: Qwen4-35B-A3B QUASAR-QAT Q6_K + Dec 7 MTP (P100 sm_60)"
+    description: "QUASAR-QAT Qwen4-35B-A3B Q6_K (40x Q6_K experts) on Strata 0.2.25 q4_lite with Mapping-B LDG.128 XMAD Q6_K GPU expert kernels, coalesced Q6_K GPU dequant, activation-packed AVX2 Q6_K CPU expert rows (~56 GB/s), packed GP100 HFMA2 Q8_0 hyper-connections (STRATA_HC_Q8=1 + STRATA_GR_Q8_SM60=12 + MTP HC_Q8 slab), VRAM slab allocator + #4741 in-place Q8_0 packing (4,655 VRAM slots, 45.5% coverage), GP100 HFMA2 FlashDecoding Split-K int8 decode attention, Dec 7 MTP drafter (native IQ4_NL/IQ4_NL + Q4_0 draft head, --spec 6 --spec-min-p 0.70, STRATA_SPEC_COST=0, repetition_penalty=1.05 / penalty_last_n=256), BF16 engram (PLE) on NVMe locked in RAM, 16K prefill chunks, int8 K/V streaming, and CPU vision. 256K context, 89.3–139.6 tok/s greedy (121.6 avg, 130.7 med), 88.6–134.3 tok/s sampled (116.4 avg, 119.7 med), 1,075–1,179 tok/s long prefill, reads pictures."
+    cmd: /path/to/strata-launch-qwen4 /path/to/qwen4-35b-q6_k.json ${PORT}
+    env:
+      - "STRATA_ALLOWED_HOSTS=localhost,127.0.0.1"
+      - "STRATA_LAUNCH_MIN_AVAIL_GB=92"
+    aliases:
+      - "qwen4"
+      - "qwen4-35b"
+      - "qwen4-35b-a3b"
+      - "q6"
+      - "q6_k"
+      - "q6-k"
+      - "qwen4-q6"
+      - "qwen4-q6_k"
+      - "qwen4-q6-k"
+      - "qwen4-35b-q6"
+      - "qwen4-35b-a3b-q6"
+    metadata:
+      reasoning: [off, low, high, max]
+    ttl: 0
