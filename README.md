@@ -23,7 +23,7 @@ There are six setups (Strata setups built on top of [Niko1221/Strata](https://gi
 
 Added in a new folder so `qwen4 35b a3b patches/` stays intact:
 - **`patches/`**: `01-strata-0.2.25-qwen4-qwen38-dec16-full.patch` (full `-p1` patch on `v0.2.25` `781d7d5`), `02-p100-sm60-qwen4-qwen38-dec16-kernels.patch` (on top of upstream Qwen4 PRs `b21b75e`), and `03-dec08-dec16-incremental-over-dec07.patch` (clean incremental upgrade over `qwen4 35b a3b patches/`).
-- **New `sm_60` CUDA & AVX2 CPU kernels:** Pascal `sm_60` `NVFP4` (`type == 40`) XMAD GPU experts + coalesced `__half2` prefill dequant, L1D-prepacked 2-row AVX2 `NVFP4` CPU kernels (`nvfp4_avx2.cpp`), Mapping-B `LDG.128` XMAD `Q6_K` GPU experts (`gu_q6k_kernel_sm60` / `down_q6k_512_kernel_sm60`) + coalesced `Q6_K` dequant, `G=12` `HFMA2` FlashDecoding `int8` decode attention (`qsa_attn_sm60.cuh`), `LR=320, Q8_KC=640` `HFMA2` `HC_Q8` (`fused_gr.cu`), `HFMA2` in-place `Q8_0` dense/head GEMV (`q8_sm60.cuh`), 2-row pre-packed AVX2 `Q6_K`/`Q4_K`/`Q5_1` CPU experts (`kq_dots_avx2.cpp`), `STRATA_MTP_HC_Q8`, `STRATA_MTP_PENALTY=1`, device-`top_k` `coupled_split_part_kernel`, and `STRATA_ZERO_ATTN_HEADS`.
+- **New `sm_60` CUDA & AVX2 CPU kernels:** Pascal `sm_60` `NVFP4` (`type == 40`) XMAD GPU experts + coalesced `__half2` prefill dequant, L1D-prepacked 2-row AVX2 `NVFP4` CPU kernels (`nvfp4_avx2.cpp`), Mapping-B `LDG.128` XMAD `Q6_K` GPU experts (`gu_q6k_kernel_sm60` / `down_q6k_512_kernel_sm60`) + coalesced `Q6_K` dequant, `G=12` `HFMA2` FlashDecoding `int8` decode attention (`qsa_attn_sm60.cuh`), `LR=320, Q8_KC=640` `HFMA2` `HC_Q8` (`fused_gr.cu`), `HFMA2` in-place `Q8_0` dense/head GEMV (`q8_sm60.cuh`), 2-row pre-packed AVX2 `Q6_K`/`Q4_K`/`Q5_1` CPU experts (`kq_dots_avx2.cpp`), `STRATA_MTP_HC_Q8`, `STRATA_MTP_PENALTY=1`, device-`top_k` `coupled_split_part_kernel`, `STRATA_ZERO_ATTN_HEADS`, and the multi-GPU `--layer-split` + `--draft dflash2` deferred-draft `df2_win_taps` fix (fixes `dflash2: the taps buffer moved after capture`).
 - **`run/` & `llama-swap/`**: tuned `qwen4-35b-q6_k.json`, `qwen38-nvfp4-gptq.json`, `qwen4-qwen38-entry.yaml`, `build-flags.txt`, and `REPORT.md`.
 
 ## `qwen38-strata-0.2.11-dec11/` - Dec 8–11 Qwen3.8-Flash-Next Updates on Strata 0.2.11
@@ -89,3 +89,7 @@ Adds [alesha-pro/Looped-Qwen3.8-Flash-Next](https://huggingface.co/alesha-pro/Lo
 - **`REPORT.md`**: full P100 kernel design notes, `quant_quality.py` prefill/decode KL & PPL parity proof (`100.00%` prefill top-1 `KL 0.00267`; `97.08%` decode top-1 `KL 0.00717`, `PPL 4.071` vs ref `4.080`), 6-case floor speedups (`30.9 → 33.2` floor, `36.2 → 40.8` median, `38.3 → 41.6` avg tok/s), and ablations.
 
 Paths in the configs are this machine's (`/home/test/...`, `/mnt/models/...`); change them for yours.
+
+## License & Attribution
+
+This repository is licensed under the **[MIT License](LICENSE)** (matching upstream [Niko1221/Strata](https://github.com/Niko1221/Strata)). Anyone is free to use, modify, and integrate these kernels, patches, and configs into their own projects — please retain the MIT copyright/permission notice and credit this repository (`zzzprojectpage/P100-Strata-Special-Kernels`).

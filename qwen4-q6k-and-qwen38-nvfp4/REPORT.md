@@ -26,6 +26,7 @@ Hardware: 1× NVIDIA Tesla P100-PCIE-16GB (`sm_60`, 1328/715 MHz), Intel Xeon E5
    - `STRATA_MTP_HC_Q8` packs the 6 MTP HC projections (`12.8 MiB`) into `Q8_0` `[qs|d]`.
    - `STRATA_MTP_PENALTY=1` (`STRATA_MTP_PENALTY_TEMP=0.88`) applies sampling penalties before argmax; `coupled_split_part_kernel` reads request `top_k` on device (~3× faster draft step); `STRATA_SPEC_PROB_MIN_P=0.75` sets probabilistic draft threshold.
    - `STRATA_ZERO_ATTN_HEADS=39:9,12` masks degenerate `attn_output.weight` heads at load time (`native_dense_zero_heads_test` added).
+   - Multi-GPU `--layer-split` + `--draft dflash2` deferred-draft fix (`engine/src/program/generate.cpp`): routes `df2_deferred` `df2.context()` and `df2.draft()` calls through `df2_win_taps(dfr_n, err)` instead of `ver.tap_dev()` (fixing `dflash2: the taps buffer moved after capture` when `STRATA_DF2_LOOKUP_SKIP>0` triggers on 2+ GPUs).
    - `dequant_wide_on()` enabled on `sm_60`, `gdn_ab_body` `n == 2048` unroll, and `native_swiglu_quantize_q8_1` wired in `shared_expert.cu`.
 
 ---

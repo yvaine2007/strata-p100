@@ -23727,7 +23727,7 @@ index 728ba22..372feb9 100644
                          // ======================= GDN (run_impl's) =======================
                          const core::WeightRef *wqkv = need(v, "attn_qkv.weight", err), *wg = need(v, "attn_gate.weight", err),
 diff --git a/engine/src/program/generate.cpp b/engine/src/program/generate.cpp
-index cb47523..88275e2 100644
+index cb47523..b76d198 100644
 --- a/engine/src/program/generate.cpp
 +++ b/engine/src/program/generate.cpp
 @@ -1,4 +1,5 @@
@@ -23903,7 +23903,28 @@ index cb47523..88275e2 100644
              const bool gated_proposal = use_mtp && mtp.prob() && strata::core::spec_gate_pick() &&
                  gated_proposal_usable(o.pipeline_windows < 2 && o.batch == 0 && n_stages == 1 && !multi_gpu && drive.d.remote_count == 0,
                                        o.lookup_chain, o.adapt_swaps, req_pcie_frac != 0.0 || o.pcie_frac_auto, spec_cost || req_df2, S,
-@@ -23263,7 +23310,7 @@ int main(int argc, char** argv) {
+@@ -22811,16 +22858,18 @@ int main(int argc, char** argv) {
+ #if defined(STRATA_HAVE_DFLASH2)
+                 if (df2_deferred) {   // the draft skipped for a long lookup match: the lookup if the policy takes it, else the draft now (same taps and rows)
+                     df2_deferred = false;
++                    const float* tp_dfr = df2_win_taps(dfr_n, err);
++                    if (tp_dfr == nullptr) { std::printf("ERR %s\n", err.c_str()); return 1; }
+                     const int kd = sfx.propose(S_look - 1, sbuf.data());
+                     const int md = sfx.last_match();
+                     const strata::spec::DraftPolicy::Pick pk = kd > 0 ? policy.choose(S_mtp, kd, md) : strata::spec::DraftPolicy::Pick{};
+                     if (kd > 0 && pk.lookup) {
+                         dfr_lookup = true; dfr_T = pk.t; dfr_match = md;
+-                        if (!df2.context(ver.tap_dev(), dfr_n, dfr_pos, err)) { std::printf("ERR %s\n", err.c_str()); return 1; }
++                        if (!df2.context(tp_dfr, dfr_n, dfr_pos, err)) { std::printf("ERR %s\n", err.c_str()); return 1; }
+                     } else {
+                         int32_t dd[strata::core::Dflash2Drafter::kDrafts];
+                         float pp[strata::core::Dflash2Drafter::kDrafts];
+-                        if (!df2.draft(ver.tap_dev(), dfr_n, dfr_pos, dfr_anchor, dd, pp, err)) { std::printf("ERR %s\n", err.c_str()); return 1; }
++                        if (!df2.draft(tp_dfr, dfr_n, dfr_pos, dfr_anchor, dd, pp, err)) { std::printf("ERR %s\n", err.c_str()); return 1; }
+                         for (size_t i = 0; i < drafts.size() && i < (size_t) strata::core::Dflash2Drafter::kDrafts; ++i) { drafts[i] = dd[i]; dprob[i] = pp[i]; }
+                     }
+                 }
+@@ -23263,7 +23312,7 @@ int main(int argc, char** argv) {
                  const Clock::time_point tw2 = Clock::now();
                  // coupled drafts with penalties: the next window's row-0 history (`consumed` holds this window's
                  // commit, outv[a] is its row 0) - the drafts extend it on the device as the verify rows will
@@ -23912,7 +23933,7 @@ index cb47523..88275e2 100644
                      mtp.set_draft_history(consumed.data() + pen_gen0, (int64_t) (consumed.size() - pen_gen0), outv[(size_t) a]);
                  generation = {};   // a skipped or failed production must not expose an older q view
  #if defined(STRATA_HAVE_DFLASH2)
-@@ -24288,7 +24335,7 @@ int main(int argc, char** argv) {
+@@ -24288,7 +24337,7 @@ int main(int argc, char** argv) {
  #if defined(STRATA_HAVE_DFLASH2)
          if (use_df2) {   // the drafter's context: the last 2047 prompt rows' taps
              df2.reset();
@@ -23921,7 +23942,7 @@ index cb47523..88275e2 100644
              prefill.on_taps = [&](const float* taps, int64_t rows, int64_t pos0, std::string& e) -> bool { df2_tap_dump(taps, rows, pos0, (int64_t) df2.tap_layers().size() * g.n_embd); return df2.context(taps, rows, pos0, e); };
          }
  #endif
-@@ -24635,7 +24682,7 @@ int main(int argc, char** argv) {
+@@ -24635,7 +24684,7 @@ int main(int argc, char** argv) {
          vh.n_slots = xcache.slots();
          if (pcie_balance()) ver.set_pcie_balance(&drive.d.pcie_model);
  #if defined(STRATA_HAVE_DFLASH2)
@@ -23930,7 +23951,7 @@ index cb47523..88275e2 100644
  #endif
          peer_autonomous_guard(peer, host_res, g.n_layers, g.n_expert);
          if (peer.valid()) ver.set_peer(&peer, 0);
-@@ -24678,6 +24725,14 @@ int main(int argc, char** argv) {
+@@ -24678,6 +24727,14 @@ int main(int argc, char** argv) {
              std::fprintf(stderr, "strata generate: --draft-fallback none: DFlash2 did not start and no MTP is loaded, so the run ends here\n");
              return 1;
          }

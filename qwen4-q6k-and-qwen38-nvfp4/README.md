@@ -33,6 +33,7 @@ New Pascal `sm_60` CUDA and Haswell AVX2 CPU kernels, runtime optimizations, and
   - `STRATA_MTP_HC_Q8` (packs the 6 MTP HC projections into a `Q8_0` `[qs|d]` slab).
   - `STRATA_MTP_PENALTY=1` / `STRATA_MTP_PENALTY_TEMP` + `coupled_split_part_kernel` (device `top_k` from `*dp`, ~3× faster per draft step) + `STRATA_SPEC_PROB_MIN_P`.
   - `STRATA_ZERO_ATTN_HEADS` (e.g. `39:9,12` on Qwen4 `Q6_K` QUASAR-QAT) + contiguous `NativeDense` shard/HC slabs.
+  - Multi-GPU `--layer-split` + `--draft dflash2` deferred-draft fix (`engine/src/program/generate.cpp`): routes `df2_deferred` `df2.context()` and `df2.draft()` calls through `df2_win_taps(dfr_n, err)` instead of stage 0's `ver.tap_dev()`, preventing `dflash2: the taps buffer moved after capture` / illegal memory access crashes when `STRATA_DF2_LOOKUP_SKIP>0` fires on 2+ GPUs.
   - `dequant_wide_on()` enabled on `sm_60` (`dequant_bf16.cu`), `gdn_ab_body` `n == 2048` unroll (`verify_kernels.cu`), and `native_swiglu_quantize_q8_1` (`shared_expert.cu`).
 
 ---
