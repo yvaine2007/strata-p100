@@ -1,0 +1,18 @@
+Modified / added files in patches/strata-nemochonk-p100-ud-q8-k-xl.patch (relative to RubenTorney/Strata a4ef6f0):
+
+engine/include/strata/kernels/dp4a.hpp
+engine/src/nemochonk/nc_config.hpp
+engine/src/nemochonk/nc_cpu_mxfp4.cpp
+engine/src/nemochonk/nc_cpu_mxfp4.hpp
+engine/src/nemochonk/nc_cpu_mxfp4_avx2.cpp
+engine/src/nemochonk/nc_engine.cu
+engine/src/nemochonk/nc_gguf.hpp
+engine/src/nemochonk/nc_http_server.hpp
+engine/src/nemochonk/nc_kernels.cu
+engine/src/nemochonk/nc_kernels.cuh
+engine/src/nemochonk/nc_kquant_kernels.cu
+engine/src/nemochonk/nc_main.cpp
+engine/src/nemochonk/nc_tekken.hpp
+terminal/serve/nemochonk_dialect.py
+terminal/serve/server.py
+terminal/tools/nemochonk_tokenizer.py

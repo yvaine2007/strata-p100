@@ -1,0 +1,31 @@
+#!/bin/sh
+# strata-launch-nemochonk [<config.json>] <port>: Mistral 5 NemoChonk via Strata server.py (P100 sm_60) for llama-swap (127.0.0.1 only).
+if [ $# -ge 2 ]; then
+  cfg="$1"
+  port="$2"
+else
+  cfg="/mnt/models/strata/run/nemochonk-nano-95b-ud-q8-k-xl/nemochonk-nano-95b-ud-q8-k-xl.json"
+  port="$1"
+fi
+# Wait (up to 90 s) until the Tesla P100 has released the previous model.
+i=0
+while [ $i -lt 90 ]; do
+  used=$(nvidia-smi --id=00000000:03:00.0 --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null)
+  [ -n "$used" ] && [ "$used" -lt 1500 ] && break
+  sleep 1; i=$((i+1))
+done
+# Wait (up to 90 s) until the previous model has released its page-locked RAM.
+i=0
+while [ $i -lt 90 ]; do
+  avail=$(awk '/^MemAvailable:/{print int($2/1048576)}' /proc/meminfo)
+  [ "$avail" -ge "${STRATA_LAUNCH_MIN_AVAIL_GB:-80}" ] && break
+  sleep 1; i=$((i+1))
+done
+"$HOME/.local/bin/strata-drop-cache"
+cd "/mnt/models/strata/Strata-nemochonk" || exit 1
+export PYTHONPATH="/mnt/models/strata/Strata-nemochonk/terminal"
+export STRATA_ALLOWED_HOSTS="${STRATA_ALLOWED_HOSTS:-test.local,test}"
+exec /mnt/models/strata/Strata-qwen4/.venv/bin/python terminal/serve/server.py \
+  --engine strata \
+  --config "$cfg" \
+  --port "$port"

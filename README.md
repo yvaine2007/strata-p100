@@ -6,10 +6,11 @@ Everything here was measured on one machine:
 - **Software:** Ubuntu 24.04, CUDA 12.9.
 - **Serving:** the models are served one at a time through llama-swap.
 
-There are six setups (Strata setups built on top of [Niko1221/Strata](https://github.com/Niko1221/Strata) — full credit to Niko for the Strata engine and Qwen4 `q4_lite` support):
+There are seven setups (Strata setups built on top of [Niko1221/Strata](https://github.com/Niko1221/Strata) — full credit to Niko for the Strata engine and Qwen4 `q4_lite` support, and [RubenTorney/Strata](https://github.com/RubenTorney/Strata) for NemoChonk support):
 
 | Folder | Model | Engine | Speed on this machine |
 | --- | --- | --- | --- |
+| `nemochonk-95b-ud-q8-k-xl/` | **Mistral 5 NemoChonk Nano 95B `UD-Q8_K_XL`** (Unsloth `UD-Q8_K_XL` + `Q8_0` MTP + `mmproj-F16` Pixtral CPU vision) | Strata `feat/nemochonk-nano-95b` (`a4ef6f0`) + `sm_60` `dp4a` / `cublasHgemm` FP16 trunk (`STRATA_NC_BF16_AS_F16=1`), DSA 4-way stacking, pinned 3-slot zero-copy cold staging, AVX2 2-row Q8 MXFP4, GGUF `Q8_0` MTP, 256K Elastic CUDA VMM (`--elastic 1 --kv-init 4096`), Strata Web Chat + `/v1/status` | **49.15 tok/s decode** at 16K gen (87.4% MTP, `2.75 tok/step`) / **43.27–45.31 tok/s** short gen, **570.67–581.77 tok/s long prefill** (up from **27 tok/s decode** / **180 tok/s prefill**) |
 | `qwen4-q6k-and-qwen38-nvfp4/` | **Dec 8–16 Updates: Qwen4-35B-A3B `QUASAR-QAT Q6_K` + Qwen3.8-Flash-Next `NVFP4-GPTQ`** (DFlash2 / Dec 7 MTP + BF16 PLE + CPU vision) | Strata `0.2.25` (`q4_lite` & `flash_next`) + Mapping-B `LDG.128` `Q6_K`, `sm_60` `NVFP4` XMAD, L1D 2-row AVX2 `NVFP4` & `Q6_K`/`Q4_K`/`Q5_1`, `G=12` `HFMA2` decode attn, `LR=320` `HFMA2` `HC_Q8`, `Q8_0` `HFMA2` GEMV, `STRATA_MTP_PENALTY`, `STRATA_ZERO_ATTN_HEADS` | **Qwen4 `Q6_K`: 121.6 tok/s greedy avg (130.7 med, 139.6 max) / 116.4 tok/s sampled avg**, **1,075–1,179 tok/s pp**; **Qwen3.8 `NVFP4-GPTQ`: 55.6 tok/s avg (58.9 med, 66.6 max)**, **450–534 tok/s pp** |
 | `qwen38-strata-0.2.11-dec11/` | **Dec 8–11 Updates: Qwen3.8-Flash-Next on Strata 0.2.11** | Strata `0.2.11` + `STRATA_Q6_INPLACE=1` (`539 GB/s` `Q6_K` `LDG.128`), `LR=320` `HFMA2` `HC_Q8`, `STRATA_DF2_SPEC_PROB=1` + Viterbi + penalties, `STRATA_L2_PF=1` | Incremental `-p1` & full patches over `looped-qwen38-iq3s/` / pristine `0.2.11` |
 | `qwen4 35b a3b patches/` | **Qwen4-35B-A3B `UD-Q4_K_XL`, `UD-Q6_K_XL`, & `Q8_0`** (Unsloth + Engram in RAM + Dec 7 Unsloth MTP `IQ4_NL` or RadixArk DFlash2 + CPU vision) | Strata `0.2.25` (`q4_lite`) + custom `sm_60` XMAD/HFMA2, `Q8_0` in-place, `HFMA2` FlashDecoding int8 attn, & AVX2 `Q6_K`/`Q8_0` kernels | **Q4/Q6: 108–109 tok/s avg**, **Q8 + Dec 7 MTP: ~103–119 tok/s short/code & ~95–96 tok/s sustained at 64K–128K ctx**, **1,125–1,186 tok/s long prompt** (256K ctx) |
@@ -18,6 +19,13 @@ There are six setups (Strata setups built on top of [Niko1221/Strata](https://gi
 | `looped-qwen38-iq3s/` | **Looped-Qwen3.8-Flash-Next (`T=2`)** IQ3_S (ISTA-DASLab GSQ-RCO + `alesha-pro` 268 MB adapter + DFlash 2) | Strata 0.2.11 + custom `sm_60` FP16 loop kernels | 33.2–51.5 tok/s decode (40.8 median / 41.6 avg), ~410–414 tok/s prompt (10K–18K) |
 
 `llama-swap-config.yaml` is the whole llama-swap config these are served from (`smart`, `smart-ista`, `smart-q5`, `smart-abliterated`, `inkling`, `qwen4`, `qwen4-q6`, and `qwen4-q8`). The API key is not in it: it is read from the environment (`${env.STRATA_KEY}`). See `qwen4-q6k-and-qwen38-nvfp4/llama-swap/qwen4-qwen38-entry.yaml` for the newer `qwen3.8-fn-nvfp4` and `qwen4-q6-k` entries.
+
+## `nemochonk-95b-ud-q8-k-xl/` - Mistral 5 NemoChonk Nano 95B `UD-Q8_K_XL` on Tesla P100 (`sm_60`)
+
+Plug-and-play Tesla P100 (`sm_60`) bundle for **[unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF) (`UD-Q8_K_XL`)** + **`Q8_0` MTP drafter** + **Pixtral CPU vision (`mmproj-F16.gguf`)** at **256K Elastic CUDA VMM context (`262,144` tokens)**, improving P100 performance from **~27 tok/s decode / ~180 tok/s prefill** to **49.15 tok/s decode (16K output, 87.4% MTP) / 570.67–581.77 tok/s prefill**:
+
+- **`patches/strata-nemochonk-p100-ud-q8-k-xl.patch`**: complete `-p1` patch on `RubenTorney/Strata` (`feat/nemochonk-nano-95b` @ `a4ef6f0`), including `sm_60` `dp4a` (`PRMT`+`XMAD`), native FP16 trunk storage (`STRATA_NC_BF16_AS_F16=1`) + `cublasHgemm` + `k_widen_f16_inplace_sm60`, DSA 4-way stacking, pinned 3-slot zero-copy cold expert staging + calibrated dynamic GPU/CPU split, AVX2 2-row branch-free MXFP4 Q8 + parallel reductions, GGUF `Q8_0` MTP (`blk.40.*`) + KV-only dead-compute skip, `eprof` slot fix, Strata Web Chat (`/`, `/v1/status`, SSE keepalives), and `server.py` (`vision.model` optional).
+- **`src/`**, **`run/nemochonk-nano-95b-ud-q8-k-xl.json`**, **`bin/`**, **`llama-swap/nemochonk-entry.yaml`**, **`build-flags.txt`**, **`REPORT.md`**, and **`README.md`**.
 
 ## `qwen4-q6k-and-qwen38-nvfp4/` - Dec 8–16 Updates: Qwen4 `QUASAR-QAT Q6_K` & Qwen3.8-Flash-Next `NVFP4-GPTQ` on Strata 0.2.25
 

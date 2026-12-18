@@ -1,0 +1,17 @@
+# Strata NemoChonk build flags for Tesla P100 (sm_60, CUDA 12.9 — CUDA 13+ dropped sm_60)
+
+# 1) Native NemoChonk engine (strata-nemochonk)
+cmake -S engine -B build-nemochonk-sm60 -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_COMPILER=/home/test/cuda-12.9/bin/nvcc \
+  -DCMAKE_CUDA_ARCHITECTURES=60 \
+  -DSTRATA_ENABLE_CUDA=ON \
+  -DSTRATA_EXPERIMENTAL_SM60=ON \
+  -DSTRATA_NATIVE_EXPERTS=ON \
+  -DSTRATA_BUILD_TESTS=OFF
+ninja -C build-nemochonk-sm60 strata-nemochonk -j $(nproc)
+
+# 2) Pixtral CPU vision encoder (strata-vision-pixtral, optional for image inputs)
+# Built from llama.cpp with strata-vision-pixtral target (CPU-only so P100 VRAM stays 100% for NemoChonk):
+#   cmake -S . -B build-cpu -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF
+#   ninja -C build-cpu strata-vision-pixtral -j $(nproc)

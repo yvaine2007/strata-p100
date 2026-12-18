@@ -1,0 +1,14 @@
+#!/bin/sh
+for f in /mnt/models/strata-data/models/*/*.gguf /mnt/models/strata-data/models/*/*/*.gguf; do [ -f "$f" ] && dd if="$f" iflag=nocache count=0 status=none 2>/dev/null; done
+# Drop Strata's model files from the RAM page cache before the engine starts (no root needed: dd's nocache flag
+# asks the kernel to discard a file's cached pages). The engine then loads its ~39 GB into free RAM instead of
+# forcing a burst of reclaim; that burst made systemd-oomd kill the app Strata was started from (2026-10-10).
+find "$HOME/Strata-data" -type f -size +100M -exec dd if={} iflag=nocache count=0 status=none \;
+find "$HOME/models-sata" -type f -size +100M -exec dd if={} iflag=nocache count=0 status=none \; 2>/dev/null
+# The NVMe model folders (smart: swift-g8/models/IQ3_S_G8, qwen4-q6: qwen4-35b-q6kxl/models/, qwen38-nvfp4-gptq/pack/), updated 2026-12-16.
+for f in /mnt/models/strata-data/*/pack/experts.bin /mnt/models/strata-data/*/pack/dense.bin \
+         /mnt/models/strata-data/*/*.gguf /mnt/models/strata-data/*/engram/*.gguf \
+         /mnt/models/strata-data/*/models/*.gguf /mnt/models/strata-data/*/models/*/*.gguf; do
+  [ -f "$f" ] && dd if="$f" iflag=nocache count=0 status=none 2>/dev/null
+done
+exit 0

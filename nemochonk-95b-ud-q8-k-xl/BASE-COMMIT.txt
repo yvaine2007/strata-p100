@@ -1,0 +1,5 @@
+Upstream repository: https://github.com/RubenTorney/Strata
+Upstream Strata credit: https://github.com/Niko1221/Strata
+Branch:              feat/nemochonk-nano-95b
+Base commit:         a4ef6f0 (Merge pull request #18 from cobra91/perf/nemochonk-auto-chunk)
+Full patch:          patches/strata-nemochonk-p100-ud-q8-k-xl.patch (apply onto a4ef6f0)

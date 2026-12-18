@@ -1,0 +1,21 @@
+  nemochonk-nano-95b-ud-q8-k-xl:
+    name: "Mistral 5 NemoChonk Nano 95B UD-Q8_K_XL + Q8_0 MTP + vision (Strata Web Chat, P100 sm_60)"
+    description: "Unsloth UD-Q8_K_XL GGUF (native FP16-converted trunk, MXFP4 routed experts) + Q8_0 MTP drafter (depth 2, 87.4% accept at 16K, 2.75 tok/step) + mmproj-F16 Pixtral CPU vision on Strata Web Chat + strata-nemochonk --serve. P100 sm_60 cuBLAS HGEMM + pinned host_arena 3-slot zero-copy cold staging + dynamic GPU/CPU cold split + AVX2 2-row Q8 MXFP4. 256K elastic VMM context (KV grows dynamically in VRAM while evicted MoE experts spill seamlessly to 46.2 GiB RAM); 571–582 tok/s long prefill (chunk=4096), 43–49 tok/s decode."
+    cmd: /home/test/.local/bin/strata-launch-nemochonk /mnt/models/strata/run/nemochonk-nano-95b-ud-q8-k-xl/nemochonk-nano-95b-ud-q8-k-xl.json ${PORT}
+    env:
+      - "STRATA_ALLOWED_HOSTS=test.local,test"
+      - "STRATA_LAUNCH_MIN_AVAIL_GB=80"
+    aliases:
+      - "nemochonk"
+      - "nemochonk-nano"
+      - "mistral5"
+      - "mistral-5-nano"
+      - "nano-95b"
+      - "nemochonk-ud-q8"
+      - "nemochonk-q8"
+      - "nemochonk-bf16"
+      - "nemochonk-unsloth"
+      - "ud-q8-k-xl"
+    metadata:
+      reasoning: [off, low, high, max]
+    ttl: 0
