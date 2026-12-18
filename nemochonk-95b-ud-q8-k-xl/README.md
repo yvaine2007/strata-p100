@@ -9,8 +9,9 @@ Built on **[RubenTorney/Strata](https://github.com/RubenTorney/Strata)** (`feat/
 | Configuration | Decode (`tg`) | Long Prefill (`pp`) | Context |
 | --- | --- | --- | --- |
 | **Starting baseline** | ~27 tok/s | ~180 tok/s | 131K |
-| **Final `UD-Q8_K_XL` (18K prompt, 128 gen)** | **43.27 tok/s** | **581.77 tok/s** | **256K Elastic** |
+| **Final `UD-Q8_K_XL` (18K prompt, 128 gen)** | **43.27–47.00 tok/s** | **534.31–581.77 tok/s** | **256K Elastic** |
 | **Final `UD-Q8_K_XL` (32K prompt, 16K gen)** | **49.15 tok/s** (87.4% MTP) | **570.67 tok/s** | **256K Elastic** |
+| **OpenCode `temperature=1.0` coding (`1.8K` gen)** | **50.76 tok/s** (73.0% MTP) | **534.31 tok/s** (`--chunk 2048`) | **256K Elastic** |
 
 See [`REPORT.md`](REPORT.md) for the full optimization breakdown and benchmark tables.
 

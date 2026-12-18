@@ -22,9 +22,9 @@
   "--kv-init",
   "4096",
   "--promote",
-  "0",
+  "3",
   "--chunk",
-  "4096",
+  "2048",
   "--vram-reserve-gb",
   "0.22"
  ],
@@ -60,6 +60,7 @@
   "STRATA_NC_MOE_HGEMM_MIN": "8",
   "STRATA_NC_CPU_Q8": "1",
   "STRATA_NC_BF16_AS_F16": "1",
-  "STRATA_NC_PIN_HOST_ARENA": "1"
+  "STRATA_NC_PIN_HOST_ARENA": "1",
+  "STRATA_NC_OUTPUT_Q8": "1"
  }
 }

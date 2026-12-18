@@ -2404,17 +2404,20 @@ __device__ __forceinline__ void mxfp4_w1_grouped_rows(
         uint4 wv = __ldg(wp + blk);
         float sc_half = 0.5f * d_e8m0_to_f32(__ldg(sp + blk));
         const uint32_t wwords[4] = {wv.x, wv.y, wv.z, wv.w};
+        float bacc[CNT];
+        #pragma unroll
+        for (int m = 0; m < CNT; ++m) bacc[m] = 0.0f;
         #pragma unroll
         for (int u = 0; u < 4; ++u) {
             uint32_t p = wwords[u];
-            float w0 = d_e2m1_2x_reg(p)       * sc_half;
-            float w1 = d_e2m1_2x_reg(p >> 4)  * sc_half;
-            float w2 = d_e2m1_2x_reg(p >> 8)  * sc_half;
-            float w3 = d_e2m1_2x_reg(p >> 12) * sc_half;
-            float w4 = d_e2m1_2x_reg(p >> 16) * sc_half;
-            float w5 = d_e2m1_2x_reg(p >> 20) * sc_half;
-            float w6 = d_e2m1_2x_reg(p >> 24) * sc_half;
-            float w7 = d_e2m1_2x_reg(p >> 28) * sc_half;
+            float w0 = d_e2m1_2x_reg(p);
+            float w1 = d_e2m1_2x_reg(p >> 4);
+            float w2 = d_e2m1_2x_reg(p >> 8);
+            float w3 = d_e2m1_2x_reg(p >> 12);
+            float w4 = d_e2m1_2x_reg(p >> 16);
+            float w5 = d_e2m1_2x_reg(p >> 20);
+            float w6 = d_e2m1_2x_reg(p >> 24);
+            float w7 = d_e2m1_2x_reg(p >> 28);
             const int xoff = (blk << 2) + u;
             #pragma unroll
             for (int m = 0; m < CNT; ++m) {
@@ -2423,10 +2426,12 @@ __device__ __forceinline__ void mxfp4_w1_grouped_rows(
                 float2 x1 = nc_bf162_to_f32x2_dev(xv.y);
                 float2 x2 = nc_bf162_to_f32x2_dev(xv.z);
                 float2 x3 = nc_bf162_to_f32x2_dev(xv.w);
-                acc[m] = fmaf(w0, x0.x, fmaf(w1, x0.y, fmaf(w2, x1.x, fmaf(w3, x1.y,
-                         fmaf(w4, x2.x, fmaf(w5, x2.y, fmaf(w6, x3.x, fmaf(w7, x3.y, acc[m]))))))));
+                bacc[m] = fmaf(w0, x0.x, fmaf(w1, x0.y, fmaf(w2, x1.x, fmaf(w3, x1.y,
+                          fmaf(w4, x2.x, fmaf(w5, x2.y, fmaf(w6, x3.x, fmaf(w7, x3.y, bacc[m]))))))));
             }
         }
+        #pragma unroll
+        for (int m = 0; m < CNT; ++m) acc[m] = fmaf(bacc[m], sc_half, acc[m]);
     }
     #pragma unroll
     for (int m = 0; m < CNT; ++m) {
@@ -2463,17 +2468,20 @@ __device__ __forceinline__ void mxfp4_w2_grouped_rows(
         uint4 wv = __ldg(wp + blk);
         float sc_half = 0.5f * d_e8m0_to_f32(__ldg(sp + blk));
         const uint32_t wwords[4] = {wv.x, wv.y, wv.z, wv.w};
+        float bacc[CNT];
+        #pragma unroll
+        for (int m = 0; m < CNT; ++m) bacc[m] = 0.0f;
         #pragma unroll
         for (int u = 0; u < 4; ++u) {
             uint32_t p = wwords[u];
-            float w0 = d_e2m1_2x_reg(p)       * sc_half;
-            float w1 = d_e2m1_2x_reg(p >> 4)  * sc_half;
-            float w2 = d_e2m1_2x_reg(p >> 8)  * sc_half;
-            float w3 = d_e2m1_2x_reg(p >> 12) * sc_half;
-            float w4 = d_e2m1_2x_reg(p >> 16) * sc_half;
-            float w5 = d_e2m1_2x_reg(p >> 20) * sc_half;
-            float w6 = d_e2m1_2x_reg(p >> 24) * sc_half;
-            float w7 = d_e2m1_2x_reg(p >> 28) * sc_half;
+            float w0 = d_e2m1_2x_reg(p);
+            float w1 = d_e2m1_2x_reg(p >> 4);
+            float w2 = d_e2m1_2x_reg(p >> 8);
+            float w3 = d_e2m1_2x_reg(p >> 12);
+            float w4 = d_e2m1_2x_reg(p >> 16);
+            float w5 = d_e2m1_2x_reg(p >> 20);
+            float w6 = d_e2m1_2x_reg(p >> 24);
+            float w7 = d_e2m1_2x_reg(p >> 28);
             const int xoff = (blk << 2) + u;
             #pragma unroll
             for (int m = 0; m < CNT; ++m) {
@@ -2482,10 +2490,12 @@ __device__ __forceinline__ void mxfp4_w2_grouped_rows(
                 float2 x1 = nc_bf162_to_f32x2_dev(xv.y);
                 float2 x2 = nc_bf162_to_f32x2_dev(xv.z);
                 float2 x3 = nc_bf162_to_f32x2_dev(xv.w);
-                acc[m] = fmaf(w0, x0.x, fmaf(w1, x0.y, fmaf(w2, x1.x, fmaf(w3, x1.y,
-                         fmaf(w4, x2.x, fmaf(w5, x2.y, fmaf(w6, x3.x, fmaf(w7, x3.y, acc[m]))))))));
+                bacc[m] = fmaf(w0, x0.x, fmaf(w1, x0.y, fmaf(w2, x1.x, fmaf(w3, x1.y,
+                          fmaf(w4, x2.x, fmaf(w5, x2.y, fmaf(w6, x3.x, fmaf(w7, x3.y, bacc[m]))))))));
             }
         }
+        #pragma unroll
+        for (int m = 0; m < CNT; ++m) acc[m] = fmaf(bacc[m], sc_half, acc[m]);
     }
     #pragma unroll
     for (int m = 0; m < CNT; ++m) {
@@ -2520,11 +2530,13 @@ __global__ void __launch_bounds__(128, 4) k_mxfp4_w1_act_grouped(
     const uint4* wp = reinterpret_cast<const uint4*>(grp.w1_packed + (int64_t)row * (latent_dim >> 1));
     const uint8_t* sp = grp.w1_scale + (int64_t)row * n_blocks;
 
-    if (cnt == 8) {
-        mxfp4_w1_grouped_rows<8>(latent_in, s_toks, wp, sp, sub_lane,
-                                 grp.tok_offset, row, latent_dim, inter_dim,
-                                 clamp_scale, inv_clamp, inter_out);
-        return;
+    switch (cnt) {
+        case 1: mxfp4_w1_grouped_rows<1>(latent_in, s_toks, wp, sp, sub_lane, grp.tok_offset, row, latent_dim, inter_dim, clamp_scale, inv_clamp, inter_out); return;
+        case 2: mxfp4_w1_grouped_rows<2>(latent_in, s_toks, wp, sp, sub_lane, grp.tok_offset, row, latent_dim, inter_dim, clamp_scale, inv_clamp, inter_out); return;
+        case 3: mxfp4_w1_grouped_rows<3>(latent_in, s_toks, wp, sp, sub_lane, grp.tok_offset, row, latent_dim, inter_dim, clamp_scale, inv_clamp, inter_out); return;
+        case 4: mxfp4_w1_grouped_rows<4>(latent_in, s_toks, wp, sp, sub_lane, grp.tok_offset, row, latent_dim, inter_dim, clamp_scale, inv_clamp, inter_out); return;
+        case 8: mxfp4_w1_grouped_rows<8>(latent_in, s_toks, wp, sp, sub_lane, grp.tok_offset, row, latent_dim, inter_dim, clamp_scale, inv_clamp, inter_out); return;
+        default: break;
     }
 
     float acc[8] = {0, 0, 0, 0, 0, 0, 0, 0};
@@ -2532,17 +2544,18 @@ __global__ void __launch_bounds__(128, 4) k_mxfp4_w1_act_grouped(
         uint4 wv = __ldg(wp + blk);
         float sc_half = 0.5f * d_e8m0_to_f32(__ldg(sp + blk));
         const uint32_t wwords[4] = {wv.x, wv.y, wv.z, wv.w};
+        float bacc[8] = {0, 0, 0, 0, 0, 0, 0, 0};
         #pragma unroll
         for (int u = 0; u < 4; ++u) {
             uint32_t p = wwords[u];
-            float w0 = d_e2m1_2x_reg(p)       * sc_half;
-            float w1 = d_e2m1_2x_reg(p >> 4)  * sc_half;
-            float w2 = d_e2m1_2x_reg(p >> 8)  * sc_half;
-            float w3 = d_e2m1_2x_reg(p >> 12) * sc_half;
-            float w4 = d_e2m1_2x_reg(p >> 16) * sc_half;
-            float w5 = d_e2m1_2x_reg(p >> 20) * sc_half;
-            float w6 = d_e2m1_2x_reg(p >> 24) * sc_half;
-            float w7 = d_e2m1_2x_reg(p >> 28) * sc_half;
+            float w0 = d_e2m1_2x_reg(p);
+            float w1 = d_e2m1_2x_reg(p >> 4);
+            float w2 = d_e2m1_2x_reg(p >> 8);
+            float w3 = d_e2m1_2x_reg(p >> 12);
+            float w4 = d_e2m1_2x_reg(p >> 16);
+            float w5 = d_e2m1_2x_reg(p >> 20);
+            float w6 = d_e2m1_2x_reg(p >> 24);
+            float w7 = d_e2m1_2x_reg(p >> 28);
             const int xoff = (blk << 2) + u;
             #pragma unroll
             for (int m = 0; m < 8; ++m) {
@@ -2552,9 +2565,14 @@ __global__ void __launch_bounds__(128, 4) k_mxfp4_w1_act_grouped(
                 float2 x1 = nc_bf162_to_f32x2_dev(xv.y);
                 float2 x2 = nc_bf162_to_f32x2_dev(xv.z);
                 float2 x3 = nc_bf162_to_f32x2_dev(xv.w);
-                acc[m] = fmaf(w0, x0.x, fmaf(w1, x0.y, fmaf(w2, x1.x, fmaf(w3, x1.y,
-                         fmaf(w4, x2.x, fmaf(w5, x2.y, fmaf(w6, x3.x, fmaf(w7, x3.y, acc[m]))))))));
+                bacc[m] = fmaf(w0, x0.x, fmaf(w1, x0.y, fmaf(w2, x1.x, fmaf(w3, x1.y,
+                          fmaf(w4, x2.x, fmaf(w5, x2.y, fmaf(w6, x3.x, fmaf(w7, x3.y, bacc[m]))))))));
             }
+        }
+        #pragma unroll
+        for (int m = 0; m < 8; ++m) {
+            if (m >= cnt) break;
+            acc[m] = fmaf(bacc[m], sc_half, acc[m]);
         }
     }
     #pragma unroll
@@ -2590,10 +2608,13 @@ __global__ void __launch_bounds__(128, 4) k_mxfp4_w2_accum_grouped(
     const uint4* wp = reinterpret_cast<const uint4*>(grp.w2_packed + (int64_t)row * (inter_dim >> 1));
     const uint8_t* sp = grp.w2_scale + (int64_t)row * n_blocks;
 
-    if (cnt == 8) {
-        mxfp4_w2_grouped_rows<8>(inter_in, grp, wp, sp, lane, row, latent_dim, inter_dim,
-                                 group_tok_ids, group_weights, latent_accum);
-        return;
+    switch (cnt) {
+        case 1: mxfp4_w2_grouped_rows<1>(inter_in, grp, wp, sp, lane, row, latent_dim, inter_dim, group_tok_ids, group_weights, latent_accum); return;
+        case 2: mxfp4_w2_grouped_rows<2>(inter_in, grp, wp, sp, lane, row, latent_dim, inter_dim, group_tok_ids, group_weights, latent_accum); return;
+        case 3: mxfp4_w2_grouped_rows<3>(inter_in, grp, wp, sp, lane, row, latent_dim, inter_dim, group_tok_ids, group_weights, latent_accum); return;
+        case 4: mxfp4_w2_grouped_rows<4>(inter_in, grp, wp, sp, lane, row, latent_dim, inter_dim, group_tok_ids, group_weights, latent_accum); return;
+        case 8: mxfp4_w2_grouped_rows<8>(inter_in, grp, wp, sp, lane, row, latent_dim, inter_dim, group_tok_ids, group_weights, latent_accum); return;
+        default: break;
     }
 
     float acc[8] = {0, 0, 0, 0, 0, 0, 0, 0};
@@ -2601,17 +2622,18 @@ __global__ void __launch_bounds__(128, 4) k_mxfp4_w2_accum_grouped(
         uint4 wv = __ldg(wp + blk);
         float sc_half = 0.5f * d_e8m0_to_f32(__ldg(sp + blk));
         const uint32_t wwords[4] = {wv.x, wv.y, wv.z, wv.w};
+        float bacc[8] = {0, 0, 0, 0, 0, 0, 0, 0};
         #pragma unroll
         for (int u = 0; u < 4; ++u) {
             uint32_t p = wwords[u];
-            float w0 = d_e2m1_2x_reg(p)       * sc_half;
-            float w1 = d_e2m1_2x_reg(p >> 4)  * sc_half;
-            float w2 = d_e2m1_2x_reg(p >> 8)  * sc_half;
-            float w3 = d_e2m1_2x_reg(p >> 12) * sc_half;
-            float w4 = d_e2m1_2x_reg(p >> 16) * sc_half;
-            float w5 = d_e2m1_2x_reg(p >> 20) * sc_half;
-            float w6 = d_e2m1_2x_reg(p >> 24) * sc_half;
-            float w7 = d_e2m1_2x_reg(p >> 28) * sc_half;
+            float w0 = d_e2m1_2x_reg(p);
+            float w1 = d_e2m1_2x_reg(p >> 4);
+            float w2 = d_e2m1_2x_reg(p >> 8);
+            float w3 = d_e2m1_2x_reg(p >> 12);
+            float w4 = d_e2m1_2x_reg(p >> 16);
+            float w5 = d_e2m1_2x_reg(p >> 20);
+            float w6 = d_e2m1_2x_reg(p >> 24);
+            float w7 = d_e2m1_2x_reg(p >> 28);
             const int xoff = (blk << 2) + u;
             #pragma unroll
             for (int m = 0; m < 8; ++m) {
@@ -2621,9 +2643,14 @@ __global__ void __launch_bounds__(128, 4) k_mxfp4_w2_accum_grouped(
                 float2 x1 = nc_bf162_to_f32x2_dev(xv.y);
                 float2 x2 = nc_bf162_to_f32x2_dev(xv.z);
                 float2 x3 = nc_bf162_to_f32x2_dev(xv.w);
-                acc[m] = fmaf(w0, x0.x, fmaf(w1, x0.y, fmaf(w2, x1.x, fmaf(w3, x1.y,
-                         fmaf(w4, x2.x, fmaf(w5, x2.y, fmaf(w6, x3.x, fmaf(w7, x3.y, acc[m]))))))));
+                bacc[m] = fmaf(w0, x0.x, fmaf(w1, x0.y, fmaf(w2, x1.x, fmaf(w3, x1.y,
+                          fmaf(w4, x2.x, fmaf(w5, x2.y, fmaf(w6, x3.x, fmaf(w7, x3.y, bacc[m]))))))));
             }
+        }
+        #pragma unroll
+        for (int m = 0; m < 8; ++m) {
+            if (m >= cnt) break;
+            acc[m] = fmaf(bacc[m], sc_half, acc[m]);
         }
     }
     #pragma unroll
