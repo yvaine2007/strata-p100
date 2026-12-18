@@ -180,6 +180,9 @@ void print_usage() {
         "  --vram-reserve-gb F    VRAM headroom per GPU in GiB (default: 0.375)\n"
         "  --elastic 0|1          Enable CUDA VMM elastic KV <-> experts VRAM borrowing (default: 0)\n"
         "  --kv-init N            Initial mapped KV tokens when --elastic 1 (default: 4096)\n"
+        "  --conversation-cache-mib N        Host-RAM multi-conversation KV+GDP cache in MiB (0 = off)\n"
+        "  --conversation-cache-slots N      Max parked conversations in RAM (default: 8)\n"
+        "  --conversation-cache-min-tokens N Min prompt tokens required to park a conversation (default: 1024)\n"
         "  --promote N            Dynamic LRU expert promotion threshold in decode (default: 3, 0 = off)\n"
         "  --expert-profile P     Hot-expert preload profile: auto | off | PATH (default: auto)\n"
         "  --overlap 0|1          Shortcut MoE CPU/GPU overlap (default: 1)\n"
@@ -260,9 +263,10 @@ int run_info(const std::string& model_dir) {
 int run_serve(NcEngine& eng, const NcEngineOpts& opts) {
     const auto& cfg = eng.config();
     const auto& pl  = eng.placement();
-    std::printf("INFO engine=strata-nemochonk-serve-0 arch=nemochonk backend=cuda gpus=%d blocks=%d vocab=%d chunk=%d vram_experts=%d/%d mtp=%d\n",
+    std::printf("INFO engine=strata-nemochonk-serve-0 arch=nemochonk backend=cuda gpus=%d blocks=%d vocab=%d chunk=%d vram_experts=%d/%d mtp=%d conversation_cache_mib=%d conversation_cache_slots=%d\n",
                 pl.num_gpus, cfg.num_blocks(), cfg.vocab_size, opts.max_chunk,
-                pl.total_vram_experts, pl.total_moe_experts, (int)pl.mtp_loaded);
+                pl.total_vram_experts, pl.total_moe_experts, (int)pl.mtp_loaded,
+                opts.conversation_cache_mib, opts.conversation_cache_slots);
     std::printf("READY %d stop\n", opts.max_ctx);
     std::fflush(stdout);
 
@@ -476,8 +480,29 @@ int run_serve(NcEngine& eng, const NcEngineOpts& opts) {
                 continue;
             }
 
+            std::vector<int> match_ids;
+            const int* reuse_ids = ids.data();
+            if (is_geni) {
+                constexpr int kIdImg = 10;
+                match_ids = ids;
+                size_t tag_img_row = 0;
+                for (size_t mi = 0; mi < match_ids.size(); ++mi) {
+                    if (match_ids[mi] == kIdImg) {
+                        if (tag_img_row < total_img_tokens) {
+                            match_ids[mi] = nc_img_token_tag(
+                                flat_img_bf16.data() + tag_img_row * (size_t)expected_n_embd,
+                                expected_n_embd);
+                            ++tag_img_row;
+                        } else {
+                            match_ids[mi] = -1;
+                        }
+                    }
+                }
+                reuse_ids = match_ids.data();
+            }
+
             std::string err;
-            const int reused = eng.reuse_prefix(ids.data(), (int)ids.size(), err);
+            const int reused = eng.reuse_prefix(reuse_ids, (int)ids.size(), err);
             if (reused < 0) {
                 std::printf("ERR %s\n", err.c_str());
                 std::fflush(stdout);
@@ -745,6 +770,9 @@ int main(int argc, char** argv) {
             opts.elastic = (v == "1" || v == "on" || v == "true");
         }
         else if (a == "--kv-init") opts.kv_init_tokens = std::max(256, std::atoi(nx().c_str()));
+        else if (a == "--conversation-cache-mib") opts.conversation_cache_mib = std::max(0, std::atoi(nx().c_str()));
+        else if (a == "--conversation-cache-slots") opts.conversation_cache_slots = std::max(1, std::atoi(nx().c_str()));
+        else if (a == "--conversation-cache-min-tokens") opts.conversation_cache_min_tokens = std::max(0, std::atoi(nx().c_str()));
         else if (a == "--promote") opts.promote_thresh = std::atoi(nx().c_str());
         else if (a == "--expert-profile") opts.expert_profile = nx();
         else if (a == "--overlap") opts.shortcut_overlap = (std::atoi(nx().c_str()) != 0);

@@ -827,6 +827,23 @@ struct NcEngine::Impl {
         std::vector<GdpLayerSnap> gdp;
         std::vector<uint16_t> saved_last_h;
     };
+    struct DsaKvSnap {
+        std::vector<uint8_t> k;
+        std::vector<uint8_t> v;
+        std::vector<uint8_t> idx_k;
+    };
+    struct ParkedConversation {
+        int pos = 0;
+        int mtp_pos = 0;
+        std::vector<int> tokens;
+        std::vector<int> mtp_tokens;
+        std::vector<GdpLayerSnap> gdp;
+        std::vector<uint16_t> saved_last_h;
+        std::vector<DsaKvSnap> dsa;
+        DsaKvSnap mtp_dsa;
+        size_t bytes = 0;
+        uint64_t last_use = 0;
+    };
     // ---- Elastic VRAM helpers (per-GPU VMM KV <-> MoE expert borrowing) ----
     static int64_t kv_chunks_for_tokens(int tokens, int elem_dim, uint64_t gran) {
         if (tokens <= 0 || gran == 0) return 0;
@@ -1003,6 +1020,10 @@ struct NcEngine::Impl {
 
     static constexpr size_t kMaxCheckpoints = 4;
     std::vector<PrefixCheckpoint> checkpoints;
+    std::vector<ParkedConversation> parked_convs;
+    size_t parked_bytes = 0;
+    uint64_t parked_clock = 0;
+    uint64_t parked_evictions = 0;
     NcPrefixKvTracker prefix_kv;
     std::unique_ptr<strata::spec::SuffixDrafter> suffix_drafter;
     size_t suffix_synced_len = 0;
@@ -3352,6 +3373,9 @@ void NcEngine::unload() {
     impl_->mtp_is_gguf = false;
     impl_->mtp_gguf_bpref.clear();
     impl_->checkpoints.clear();
+    impl_->parked_convs.clear();
+    impl_->parked_bytes = 0;
+    impl_->parked_evictions = 0;
     impl_->prefix_kv.clear();
     cur_pos_ = 0;
     active_tokens_.clear();
@@ -4409,6 +4433,247 @@ int NcEngine::reuse_prefix(const int* token_ids, int prompt_len, std::string& er
     const Impl::PrefixCheckpoint* best = (best_idx >= 0) ? &impl_->checkpoints[(size_t)best_idx] : nullptr;
 
     if (!best) {
+        const size_t max_cache_bytes = (opts_.conversation_cache_mib > 0)
+            ? (size_t)opts_.conversation_cache_mib * 1024ull * 1024ull
+            : 0;
+        const int max_slots = std::max(1, opts_.conversation_cache_slots);
+
+        auto calc_snap_bytes = [&](int pos, int mtp_pos) -> size_t {
+            size_t total = (size_t)pos * sizeof(int) + (size_t)mtp_pos * sizeof(int) + (size_t)cfg_.dim * 2;
+            const size_t q_b = (size_t)cfg_.gdp_q_dim() * 3 * 2;
+            const size_t k_b = (size_t)cfg_.gdp_k_dim() * 3 * 2;
+            const size_t v_b = (size_t)cfg_.gdp_v_dim() * 3 * 2;
+            const size_t s_b = (size_t)cfg_.gdp_n_v_heads * cfg_.gdp_v_head_dim * cfg_.gdp_qk_head_dim * sizeof(float);
+            total += (size_t)cfg_.num_gdp_layers * (q_b + k_b + v_b + s_b);
+            const size_t kv_per_dsa = (size_t)pos * ((size_t)cfg_.head_dim * 4 + (size_t)cfg_.dsa_head_dim * 2);
+            total += (size_t)cfg_.num_dsa_layers * kv_per_dsa;
+            if (impl_->mtp.loaded && mtp_pos > 0) {
+                total += (size_t)mtp_pos * ((size_t)cfg_.head_dim * 4 + (size_t)cfg_.dsa_head_dim * 2);
+            }
+            return total;
+        };
+
+        auto commit_park = [&](Impl::ParkedConversation&& snap, double park_ms) {
+            if (max_cache_bytes == 0 || snap.bytes == 0 || snap.bytes > max_cache_bytes) return;
+            // Drop any existing parked entry with identical tokens to avoid duplicates
+            for (size_t i = 0; i < impl_->parked_convs.size(); ) {
+                if (impl_->parked_convs[i].tokens == snap.tokens) {
+                    impl_->parked_bytes -= impl_->parked_convs[i].bytes;
+                    impl_->parked_convs.erase(impl_->parked_convs.begin() + (ptrdiff_t)i);
+                } else {
+                    ++i;
+                }
+            }
+            while (!impl_->parked_convs.empty() &&
+                   ((int)impl_->parked_convs.size() >= max_slots ||
+                    impl_->parked_bytes + snap.bytes > max_cache_bytes)) {
+                size_t lru_i = 0;
+                for (size_t i = 1; i < impl_->parked_convs.size(); ++i) {
+                    if (impl_->parked_convs[i].last_use < impl_->parked_convs[lru_i].last_use) lru_i = i;
+                }
+                impl_->parked_bytes -= impl_->parked_convs[lru_i].bytes;
+                impl_->parked_convs.erase(impl_->parked_convs.begin() + (ptrdiff_t)lru_i);
+                impl_->parked_evictions += 1;
+            }
+            snap.last_use = ++impl_->parked_clock;
+            const int p_tok = snap.pos;
+            const size_t s_bytes = snap.bytes;
+            impl_->parked_bytes += s_bytes;
+            impl_->parked_convs.push_back(std::move(snap));
+            std::fprintf(stderr,
+                "strata serve: conversation cache: parked %d tokens in %.1f ms; parked=%zu bytes=%zu evictions=%llu snapshot_bytes=%zu reused_kv_bytes=0\n",
+                p_tok, park_ms, impl_->parked_convs.size(), impl_->parked_bytes,
+                (unsigned long long)impl_->parked_evictions, s_bytes);
+            std::fflush(stderr);
+        };
+
+        // 1) Snapshot active conversation into host RAM if enabled & long enough
+        Impl::ParkedConversation cur_snap;
+        double cur_park_ms = 0.0;
+        if (max_cache_bytes > 0 && cur_pos_ >= opts_.conversation_cache_min_tokens &&
+            cur_pos_ > 0 && (int)active_tokens_.size() == cur_pos_ &&
+            (int)impl_->prefix_kv.kv_tokens.size() >= cur_pos_) {
+            bool valid = true;
+            for (int i = 0; i < cur_pos_; ++i) {
+                const int t = active_tokens_[(size_t)i];
+                if (t < 0 || impl_->prefix_kv.kv_tokens[(size_t)i] != t) { valid = false; break; }
+            }
+            const int mtp_pos = impl_->mtp.loaded ? impl_->mtp.pos : 0;
+            if (impl_->mtp.loaded && (mtp_pos < 0 || mtp_pos > (int)impl_->prefix_kv.mtp_kv_tokens.size())) {
+                valid = false;
+            }
+            const size_t need_bytes = calc_snap_bytes(cur_pos_, mtp_pos);
+            if (valid && need_bytes <= max_cache_bytes) {
+                auto tp0 = std::chrono::steady_clock::now();
+                cur_snap.pos = cur_pos_;
+                cur_snap.mtp_pos = mtp_pos;
+                cur_snap.tokens = active_tokens_;
+                if (impl_->mtp.loaded && mtp_pos > 0) {
+                    cur_snap.mtp_tokens.assign(impl_->prefix_kv.mtp_kv_tokens.begin(),
+                                               impl_->prefix_kv.mtp_kv_tokens.begin() + mtp_pos);
+                }
+                const size_t q_b = (size_t)cfg_.gdp_q_dim() * 3 * 2;
+                const size_t k_b = (size_t)cfg_.gdp_k_dim() * 3 * 2;
+                const size_t v_b = (size_t)cfg_.gdp_v_dim() * 3 * 2;
+                const size_t s_b = (size_t)cfg_.gdp_n_v_heads * cfg_.gdp_v_head_dim * cfg_.gdp_qk_head_dim * sizeof(float);
+                cur_snap.gdp.resize((size_t)cfg_.num_gdp_layers);
+                cur_snap.dsa.resize((size_t)cfg_.num_dsa_layers);
+                const size_t kv_b = (size_t)cur_pos_ * (size_t)cfg_.head_dim * 2;
+                const size_t ik_b = (size_t)cur_pos_ * (size_t)cfg_.dsa_head_dim * 2;
+                bool ok_park = true;
+                for (int b = 0; b < (int)impl_->blocks.size() && ok_park; ++b) {
+                    const auto& bw = impl_->blocks[(size_t)b];
+                    auto& g = impl_->gpus[(size_t)bw.gpu_slot];
+                    if (cudaSetDevice(g.dev_id) != cudaSuccess) { ok_park = false; break; }
+                    if (bw.spec.mixer == MixerKind::GDP) {
+                        const auto& gs = impl_->gdp_states[(size_t)bw.spec.gdp_idx];
+                        auto& snap = cur_snap.gdp[(size_t)bw.spec.gdp_idx];
+                        snap.q_conv.resize(q_b); snap.k_conv.resize(k_b);
+                        snap.v_conv.resize(v_b); snap.ssm.resize(s_b);
+                        ok_park = (cudaMemcpyAsync(snap.q_conv.data(), gs.q_conv, q_b, cudaMemcpyDeviceToHost, g.stream) == cudaSuccess &&
+                                   cudaMemcpyAsync(snap.k_conv.data(), gs.k_conv, k_b, cudaMemcpyDeviceToHost, g.stream) == cudaSuccess &&
+                                   cudaMemcpyAsync(snap.v_conv.data(), gs.v_conv, v_b, cudaMemcpyDeviceToHost, g.stream) == cudaSuccess &&
+                                   cudaMemcpyAsync(snap.ssm.data(),    gs.ssm,    s_b, cudaMemcpyDeviceToHost, g.stream) == cudaSuccess);
+                    } else if (bw.spec.mixer == MixerKind::DSA_MQA) {
+                        const auto& dc = impl_->dsa_caches[(size_t)bw.spec.dsa_idx];
+                        auto& ds = cur_snap.dsa[(size_t)bw.spec.dsa_idx];
+                        ds.k.resize(kv_b); ds.v.resize(kv_b); ds.idx_k.resize(ik_b);
+                        ok_park = (cudaMemcpyAsync(ds.k.data(),     dc.k_cache,     kv_b, cudaMemcpyDeviceToHost, g.stream) == cudaSuccess &&
+                                   cudaMemcpyAsync(ds.v.data(),     dc.v_cache,     kv_b, cudaMemcpyDeviceToHost, g.stream) == cudaSuccess &&
+                                   cudaMemcpyAsync(ds.idx_k.data(), dc.idx_k_cache, ik_b, cudaMemcpyDeviceToHost, g.stream) == cudaSuccess);
+                    }
+                }
+                if (ok_park) {
+                    auto& gl = impl_->gpus.back();
+                    ok_park = (cudaSetDevice(gl.dev_id) == cudaSuccess);
+                    if (ok_park) {
+                        cur_snap.saved_last_h.resize((size_t)cfg_.dim);
+                        ok_park = (cudaMemcpyAsync(cur_snap.saved_last_h.data(), gl.d_saved_last_h,
+                                                   (size_t)cfg_.dim * 2, cudaMemcpyDeviceToHost, gl.stream) == cudaSuccess);
+                    }
+                    if (ok_park && impl_->mtp.loaded && mtp_pos > 0) {
+                        const size_t mkv_b = (size_t)mtp_pos * (size_t)cfg_.head_dim * 2;
+                        const size_t mik_b = (size_t)mtp_pos * (size_t)cfg_.dsa_head_dim * 2;
+                        cur_snap.mtp_dsa.k.resize(mkv_b);
+                        cur_snap.mtp_dsa.v.resize(mkv_b);
+                        cur_snap.mtp_dsa.idx_k.resize(mik_b);
+                        ok_park = (cudaMemcpyAsync(cur_snap.mtp_dsa.k.data(),     impl_->mtp.cache.k_cache,     mkv_b, cudaMemcpyDeviceToHost, gl.stream) == cudaSuccess &&
+                                   cudaMemcpyAsync(cur_snap.mtp_dsa.v.data(),     impl_->mtp.cache.v_cache,     mkv_b, cudaMemcpyDeviceToHost, gl.stream) == cudaSuccess &&
+                                   cudaMemcpyAsync(cur_snap.mtp_dsa.idx_k.data(), impl_->mtp.cache.idx_k_cache, mik_b, cudaMemcpyDeviceToHost, gl.stream) == cudaSuccess);
+                    }
+                }
+                if (ok_park) {
+                    for (auto& g : impl_->gpus) {
+                        if (cudaSetDevice(g.dev_id) != cudaSuccess ||
+                            cudaStreamSynchronize(g.stream) != cudaSuccess) {
+                            ok_park = false;
+                            break;
+                        }
+                    }
+                }
+                if (ok_park) {
+                    cur_snap.bytes = need_bytes;
+                    cur_park_ms = std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - tp0).count();
+                } else {
+                    cur_snap = Impl::ParkedConversation{};
+                }
+            }
+        }
+
+        // 2) Search parked RAM conversations for longest matching prefix <= max_match
+        int pbest_i = -1;
+        int pbest_pos = 0;
+        for (size_t i = 0; i < impl_->parked_convs.size(); ++i) {
+            const auto& pc = impl_->parked_convs[i];
+            if (pc.pos <= pbest_pos || pc.pos > max_match || (int)pc.tokens.size() != pc.pos) continue;
+            bool match = true;
+            for (int j = 0; j < pc.pos; ++j) {
+                if (pc.tokens[(size_t)j] < 0 || pc.tokens[(size_t)j] != token_ids[j]) { match = false; break; }
+            }
+            if (match) { pbest_i = (int)i; pbest_pos = pc.pos; }
+        }
+
+        if (pbest_i >= 0) {
+            auto tr0 = std::chrono::steady_clock::now();
+            Impl::ParkedConversation restored = std::move(impl_->parked_convs[(size_t)pbest_i]);
+            impl_->parked_bytes -= restored.bytes;
+            impl_->parked_convs.erase(impl_->parked_convs.begin() + pbest_i);
+
+            const int need_tok = std::max(restored.pos, restored.mtp_pos);
+            if (!impl_->ensure_kv_mapped(need_tok, cfg_, opts_, stats_, err)) {
+                reset_state();
+                return -1;
+            }
+            auto cuda_chk = [&](cudaError_t ce) -> bool {
+                if (ce == cudaSuccess) return true;
+                err = std::string("conversation cache restore CUDA error: ") + cudaGetErrorString(ce);
+                reset_state();
+                return false;
+            };
+            const size_t q_b = (size_t)cfg_.gdp_q_dim() * 3 * 2;
+            const size_t k_b = (size_t)cfg_.gdp_k_dim() * 3 * 2;
+            const size_t v_b = (size_t)cfg_.gdp_v_dim() * 3 * 2;
+            const size_t s_b = (size_t)cfg_.gdp_n_v_heads * cfg_.gdp_v_head_dim * cfg_.gdp_qk_head_dim * sizeof(float);
+            const size_t kv_b = (size_t)restored.pos * (size_t)cfg_.head_dim * 2;
+            const size_t ik_b = (size_t)restored.pos * (size_t)cfg_.dsa_head_dim * 2;
+            for (int b = 0; b < (int)impl_->blocks.size(); ++b) {
+                const auto& bw = impl_->blocks[(size_t)b];
+                auto& g = impl_->gpus[(size_t)bw.gpu_slot];
+                if (!cuda_chk(cudaSetDevice(g.dev_id))) return -1;
+                if (bw.spec.mixer == MixerKind::GDP) {
+                    auto& gs = impl_->gdp_states[(size_t)bw.spec.gdp_idx];
+                    const auto& snap = restored.gdp[(size_t)bw.spec.gdp_idx];
+                    if (!cuda_chk(cudaMemcpyAsync(gs.q_conv, snap.q_conv.data(), q_b, cudaMemcpyHostToDevice, g.stream))) return -1;
+                    if (!cuda_chk(cudaMemcpyAsync(gs.k_conv, snap.k_conv.data(), k_b, cudaMemcpyHostToDevice, g.stream))) return -1;
+                    if (!cuda_chk(cudaMemcpyAsync(gs.v_conv, snap.v_conv.data(), v_b, cudaMemcpyHostToDevice, g.stream))) return -1;
+                    if (!cuda_chk(cudaMemcpyAsync(gs.ssm,    snap.ssm.data(),    s_b, cudaMemcpyHostToDevice, g.stream))) return -1;
+                } else if (bw.spec.mixer == MixerKind::DSA_MQA) {
+                    auto& dc = impl_->dsa_caches[(size_t)bw.spec.dsa_idx];
+                    const auto& ds = restored.dsa[(size_t)bw.spec.dsa_idx];
+                    if (!cuda_chk(cudaMemcpyAsync(dc.k_cache,     ds.k.data(),     kv_b, cudaMemcpyHostToDevice, g.stream))) return -1;
+                    if (!cuda_chk(cudaMemcpyAsync(dc.v_cache,     ds.v.data(),     kv_b, cudaMemcpyHostToDevice, g.stream))) return -1;
+                    if (!cuda_chk(cudaMemcpyAsync(dc.idx_k_cache, ds.idx_k.data(), ik_b, cudaMemcpyHostToDevice, g.stream))) return -1;
+                }
+            }
+            auto& gl = impl_->gpus.back();
+            if (!cuda_chk(cudaSetDevice(gl.dev_id))) return -1;
+            if (!cuda_chk(cudaMemcpyAsync(gl.d_saved_last_h, restored.saved_last_h.data(),
+                                          (size_t)cfg_.dim * 2, cudaMemcpyHostToDevice, gl.stream))) return -1;
+            if (impl_->mtp.loaded && restored.mtp_pos > 0) {
+                const size_t mkv_b = (size_t)restored.mtp_pos * (size_t)cfg_.head_dim * 2;
+                const size_t mik_b = (size_t)restored.mtp_pos * (size_t)cfg_.dsa_head_dim * 2;
+                if (!cuda_chk(cudaMemcpyAsync(impl_->mtp.cache.k_cache,     restored.mtp_dsa.k.data(),     mkv_b, cudaMemcpyHostToDevice, gl.stream))) return -1;
+                if (!cuda_chk(cudaMemcpyAsync(impl_->mtp.cache.v_cache,     restored.mtp_dsa.v.data(),     mkv_b, cudaMemcpyHostToDevice, gl.stream))) return -1;
+                if (!cuda_chk(cudaMemcpyAsync(impl_->mtp.cache.idx_k_cache, restored.mtp_dsa.idx_k.data(), mik_b, cudaMemcpyHostToDevice, gl.stream))) return -1;
+            }
+            for (auto& g : impl_->gpus) {
+                if (!cuda_chk(cudaSetDevice(g.dev_id))) return -1;
+                if (!cuda_chk(cudaStreamSynchronize(g.stream))) return -1;
+            }
+
+            if (cur_snap.bytes > 0) commit_park(std::move(cur_snap), cur_park_ms);
+
+            cur_pos_ = restored.pos;
+            if (impl_->mtp.loaded) impl_->mtp.pos = restored.mtp_pos;
+            active_tokens_ = std::move(restored.tokens);
+            impl_->checkpoints.clear();
+            impl_->prefix_kv.kv_tokens = active_tokens_;
+            impl_->prefix_kv.mtp_kv_tokens = std::move(restored.mtp_tokens);
+            if (impl_->suffix_drafter) {
+                impl_->suffix_drafter->reset();
+                impl_->suffix_synced_len = 0;
+            }
+            const double restore_ms = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - tr0).count();
+            std::fprintf(stderr,
+                "strata serve: conversation cache: restored %d tokens (exact) in %.1f ms; parked=%zu bytes=%zu\n",
+                cur_pos_, restore_ms, impl_->parked_convs.size(), impl_->parked_bytes);
+            std::fflush(stderr);
+            return cur_pos_;
+        }
+
+        if (cur_snap.bytes > 0) commit_park(std::move(cur_snap), cur_park_ms);
         reset_state();
         return 0;
     }
@@ -4516,9 +4781,20 @@ bool NcEngine::forward_input_impl(const int* token_ids, const uint16_t* emb_bf16
         const int R = cfg_.num_residuals;
         const int n_gpus = (int)impl_->gpus.size();
 
+        // Compute content tags for BF16 image embeddings so prefix checkpoints and reuse_prefix()
+        // survive image turns while still invalidating if an image at the same position changes.
+        std::vector<int> emb_tags;
+        const int* chunk_tags = token_ids ? (token_ids + done) : nullptr;
+        if (!chunk_tags && emb_bf16) {
+            emb_tags.resize((size_t)chunk);
+            for (int ci = 0; ci < chunk; ++ci) {
+                emb_tags[(size_t)ci] = nc_img_token_tag(emb_bf16 + (size_t)(done + ci) * H, H);
+            }
+            chunk_tags = emb_tags.data();
+        }
+
         // Update physical DSA KV token map and invalidate any prefix checkpoints whose KV range is overwritten
-        impl_->prefix_kv.on_trunk_write(cur_pos_, token_ids ? (token_ids + done) : nullptr,
-                                        chunk, impl_->checkpoints);
+        impl_->prefix_kv.on_trunk_write(cur_pos_, chunk_tags, chunk, impl_->checkpoints);
 
         if (token_ids) {
             impl_->stage_token_embeddings(token_ids + done, chunk, H, cfg_.vocab_size, impl_->h_emb_stage);
@@ -4763,7 +5039,7 @@ bool NcEngine::forward_input_impl(const int* token_ids, const uint16_t* emb_bf16
         }
         done += chunk;
         for (int ci = 0; ci < chunk; ++ci) {
-            active_tokens_.push_back(token_ids ? token_ids[done - chunk + ci] : -1);
+            active_tokens_.push_back(chunk_tags ? chunk_tags[ci] : -1);
         }
 
         if (is_last_chunk) {

@@ -26,7 +26,13 @@
   "--chunk",
   "2048",
   "--vram-reserve-gb",
-  "0.22"
+  "0.22",
+  "--conversation-cache-mib",
+  "16384",
+  "--conversation-cache-slots",
+  "8",
+  "--conversation-cache-min-tokens",
+  "1024"
  ],
  "cwd": "/mnt/models/strata/Strata-nemochonk",
  "tokenizer": "/mnt/models/strata-data/nemochonk-nano-95b/UD-Q8_K_XL",

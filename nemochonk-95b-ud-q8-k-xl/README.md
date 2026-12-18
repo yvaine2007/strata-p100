@@ -72,3 +72,13 @@ ninja -C build-nemochonk-sm60 strata-nemochonk -j $(nproc)
 - `--mtp 1 --mtp-depth 2 --promote 0 --chunk 4096 --vram-reserve-gb 0.22`
 - `STRATA_NC_HGEMM_SM60=1`, `STRATA_NC_MOE_HGEMM_MIN=8`, `STRATA_NC_CPU_Q8=1`, `STRATA_NC_BF16_AS_F16=1`, `STRATA_NC_PIN_HOST_ARENA=1`
 - `fit_max_tokens: true` (prevents HTTP 400 `max_tokens` overflows in OpenCode long sessions)
+
+### Host-RAM Multi-Conversation Cache & Image Prefix Reuse (2026-12-18)
+- **Image prefix-cache fix**: `nc_img_token_tag()` in `nc_engine.hpp` hashes each BF16 image embedding row into `[0x40000000, 0x7FFFFFFF]` (32-bit FNV-1a) instead of storing `-1` in `active_tokens_` / `kv_tokens`, so prefix checkpoints and `reuse_prefix()` continue working after image turns while still invalidating when an image changes at the same position.
+- **Host-RAM conversation cache** (matching Qwen4's flags):
+  - `--conversation-cache-mib 16384` (0 = off)
+  - `--conversation-cache-slots 8`
+  - `--conversation-cache-min-tokens 1024`
+- Parks active DSA KV (`k`/`v`/`idx_k`), MTP KV, GDP conv+SSM states, and `saved_last_h` into host RAM on conversation switch (LRU eviction by slot count and byte budget), and restores transparently with elastic VMM (`ensure_kv_mapped`).
+- Emits the standard `strata serve: conversation cache: parked/restored ...` stderr lines and `conversation_cache_mib`/`conversation_cache_slots` in `INFO` so Strata Monitor UI & Prometheus metrics pick it up automatically.
+- **Measured on P100 (`sm_60`)**: A→B→A→B multi-turn switch (~1,349 tokens each): cold prefill `2,259 ms` → RAM restore `5.3 ms` (`59.5 ms` total prompt, **38× faster**), `~42 MiB` RAM per 1.3K-token snapshot.

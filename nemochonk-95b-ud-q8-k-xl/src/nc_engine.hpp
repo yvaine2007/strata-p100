@@ -47,6 +47,9 @@ struct NcEngineOpts {
     int lookup_max_t = 5;               // --lookup-max-t N: max suffix-lookup draft tokens (1..5)
     bool elastic = false;               // --elastic: CUDA VMM dynamic KV <-> experts borrowing
     int kv_init_tokens = 4096;          // --kv-init: initial mapped KV tokens when elastic=true
+    int conversation_cache_mib = 0;     // --conversation-cache-mib N: host-RAM multi-conversation KV+GDP cache (0=off)
+    int conversation_cache_slots = 8;   // --conversation-cache-slots N: max parked conversations in RAM
+    int conversation_cache_min_tokens = 1024; // --conversation-cache-min-tokens N: min tokens to park
     std::string dump_taps_dir;          // optional directory to dump FP32 layer taps for parity checks
     bool quiet = false;
 };
@@ -95,6 +98,21 @@ struct NcPlacementSummary {
     bool eprof_loaded = false;
 };
 
+
+// Deterministic positive tag for a BF16 image embedding row, in [0x40000000, 0x7FFFFFFF]
+// (disjoint from real vocab IDs and from the -1 sentinel). Lets prefix checkpoints and
+// reuse_prefix() survive images in a conversation while still invalidating if an image changes.
+inline int nc_img_token_tag(const uint16_t* emb_bf16_row, int n_embd) {
+    if (!emb_bf16_row || n_embd <= 0) return -1;
+    uint32_t h = 2166136261u;
+    const size_t nbytes = (size_t)n_embd * sizeof(uint16_t);
+    const auto* p = reinterpret_cast<const uint8_t*>(emb_bf16_row);
+    for (size_t i = 0; i < nbytes; ++i) {
+        h ^= p[i];
+        h *= 16777619u;
+    }
+    return (int)(0x40000000u | (h & 0x3FFFFFFFu));
+}
 
 // Tracks exact token IDs physically resident in trunk DSA KV caches and MTP KV cache so
 // prefix checkpoints are provably invalidated whenever physical KV slots are overwritten.

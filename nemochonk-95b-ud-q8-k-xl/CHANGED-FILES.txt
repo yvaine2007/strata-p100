@@ -17,3 +17,4 @@ engine/src/nemochonk/nc_tekken.hpp
 terminal/serve/nemochonk_dialect.py
 terminal/serve/server.py
 terminal/tools/nemochonk_tokenizer.py
+engine/src/nemochonk/nc_unit_test.cpp
