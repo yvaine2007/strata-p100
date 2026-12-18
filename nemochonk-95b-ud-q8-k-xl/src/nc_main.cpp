@@ -610,9 +610,12 @@ int run_serve(NcEngine& eng, const NcEngineOpts& opts) {
                     finish = "stopped";
                     break;
                 }
-                if ((pl.mtp_loaded || opts.lookup_min_match > 0) && temp <= 0.0f) {
+                if (pl.mtp_loaded || opts.lookup_min_match > 0) {
                     std::vector<int> step_toks;
-                    if (!eng.step_mtp_greedy(next_id, opts.mtp_depth, step_toks, err)) {
+                    const bool ok_step = (temp <= 0.0f)
+                        ? eng.step_mtp_greedy(next_id, opts.mtp_depth, step_toks, err)
+                        : eng.step_mtp_sampled(next_id, opts.mtp_depth, {temp, top_p, min_p, top_k}, rng, step_toks, err);
+                    if (!ok_step) {
                         std::printf("ERR %s\n", err.c_str());
                         std::fflush(stdout);
                         decode_err = true;
@@ -982,9 +985,12 @@ int main(int argc, char** argv) {
         if (next_id == TekkenTokenizer::ID_EOS) break;
         if (gen_cnt >= gen_n) break;
 
-        if ((opts.load_mtp || opts.lookup_min_match > 0) && temp <= 0.0f) {
+        if (opts.load_mtp || opts.lookup_min_match > 0) {
             std::vector<int> step_toks;
-            if (!eng.step_mtp_greedy(next_id, opts.mtp_depth, step_toks, err)) {
+            const bool ok_step = (temp <= 0.0f)
+                ? eng.step_mtp_greedy(next_id, opts.mtp_depth, step_toks, err)
+                : eng.step_mtp_sampled(next_id, opts.mtp_depth, {temp, top_p, min_p, top_k}, rng, step_toks, err);
+            if (!ok_step) {
                 std::fprintf(stderr, "\nERROR in MTP decode: %s\n", err.c_str());
                 return 1;
             }

@@ -1579,9 +1579,12 @@ document.getElementById('send').addEventListener('click',send);
 
         while (client_alive && gen_cnt < max_tokens) {
             if (!consume_token(next_id)) break;
-            if ((pl.mtp_loaded || opts.lookup_min_match > 0) && temp <= 0.0f) {
+            if (pl.mtp_loaded || opts.lookup_min_match > 0) {
                 std::vector<int> step_toks;
-                if (!eng.step_mtp_greedy(next_id, opts.mtp_depth, step_toks, err)) {
+                const bool ok_step = (temp <= 0.0f)
+                    ? eng.step_mtp_greedy(next_id, opts.mtp_depth, step_toks, err)
+                    : eng.step_mtp_sampled(next_id, opts.mtp_depth, {temp, top_p, min_p, top_k}, rng, step_toks, err);
+                if (!ok_step) {
                     std::fprintf(stderr, "[nc-http] MTP step error: %s\n", err.c_str());
                     break;
                 }

@@ -6,6 +6,7 @@ engine/src/nemochonk/nc_cpu_mxfp4.cpp
 engine/src/nemochonk/nc_cpu_mxfp4.hpp
 engine/src/nemochonk/nc_cpu_mxfp4_avx2.cpp
 engine/src/nemochonk/nc_engine.cu
+engine/src/nemochonk/nc_engine.hpp
 engine/src/nemochonk/nc_gguf.hpp
 engine/src/nemochonk/nc_http_server.hpp
 engine/src/nemochonk/nc_kernels.cu

@@ -500,6 +500,11 @@ struct GpuCtx {
     float*         d_logits = nullptr;
     int32_t*       d_argmax_id = nullptr;
     float*         d_argmax_val = nullptr;
+    static constexpr int kMaxSampleCands = 4096;
+    static constexpr int kMaxSamplePos = 6;
+    int32_t*       d_cand_ids = nullptr;
+    float*         d_cand_vals = nullptr;
+    int32_t*       d_cand_cnt = nullptr;
 
     // Elastic VRAM (--elastic): per-GPU VMM expert pool & DSA KV tracking
     NcVmmRange elastic_exp_vmm;
@@ -986,6 +991,8 @@ struct NcEngine::Impl {
     NcPrefixKvTracker prefix_kv;
     std::unique_ptr<strata::spec::SuffixDrafter> suffix_drafter;
     size_t suffix_synced_len = 0;
+    std::vector<float> mtp_draft_logits_host;
+    std::vector<float> mtp_verify_logits_host;
 
     void sync_suffix_and_append(const std::vector<int>& committed, int pending_token) {
         if (!suffix_drafter) return;
@@ -3831,6 +3838,9 @@ bool NcEngine::load(const NcEngineOpts& opts, std::string& err) {
         if (!(gl.d_logits       = gl.dev_alloc<float>((size_t)6 * cfg_.vocab_size, err))) return false;
         if (!(gl.d_argmax_id    = gl.dev_alloc<int32_t>(64, err))) return false;
         if (!(gl.d_argmax_val   = gl.dev_alloc<float>(64, err))) return false;
+        if (!(gl.d_cand_ids     = gl.dev_alloc<int32_t>((size_t)GpuCtx::kMaxSamplePos * GpuCtx::kMaxSampleCands, err))) return false;
+        if (!(gl.d_cand_vals    = gl.dev_alloc<float>((size_t)GpuCtx::kMaxSamplePos * GpuCtx::kMaxSampleCands, err))) return false;
+        if (!(gl.d_cand_cnt     = gl.dev_alloc<int32_t>(GpuCtx::kMaxSamplePos, err))) return false;
 
         if (opts.load_mtp && cfg_.has_mtp && impl_->mtp_is_gguf) {
             auto& m = impl_->mtp;
@@ -4776,6 +4786,464 @@ bool NcEngine::step_mtp_greedy(int last_token, int depth, std::vector<int>& out_
         cudaMemcpyAsync(gl.d_saved_last_h, gl.d_final_h + (size_t)accepted * H, (size_t)H * 2, cudaMemcpyDeviceToDevice, gl.stream);
     } else if (impl_->mtp.loaded) {
         // All drafts accepted + bonus token! Keep MTP KV cache 100% contiguous.
+        NC_CUDA_CHECK(cudaSetDevice(gl.dev_id));
+        if (used_lookup) {
+            if (m.pos < opts_.max_ctx) {
+                impl_->run_mtp_step(gl, cfg_, last_token, gl.d_mtp_x, nullptr,
+                                    opts_.shortcut_overlap, opts_.promote_thresh, stats_);
+            }
+            if (accepted > 0 && m.pos < opts_.max_ctx) {
+                const int catchup = std::min(accepted, opts_.max_ctx - m.pos);
+                impl_->run_mtp_batch(gl, cfg_, draft_ids.data(), gl.d_final_h, catchup, nullptr,
+                                     opts_.shortcut_overlap, opts_.promote_thresh, stats_);
+            }
+        } else {
+            m.pos = saved_mtp_pos + accepted;
+            if (m.pos < opts_.max_ctx && accepted > 0) {
+                impl_->run_mtp_step(gl, cfg_, draft_ids.back(), gl.d_final_h + (size_t)(accepted - 1) * H,
+                                    gl.d_mtp_x, false, 0, stats_);
+            }
+        }
+    }
+    return true;
+}
+
+namespace {
+
+void build_filtered_dist_from_cands(const int32_t* ids, const float* vals, int n,
+                                    float max_l, int best_id, const NcSampleParams& sp,
+                                    std::vector<std::pair<int, double>>& out_dist) {
+    out_dist.clear();
+    if (n <= 0) {
+        out_dist.push_back({best_id, 1.0});
+        return;
+    }
+    if (sp.temperature <= 0.0f) {
+        out_dist.push_back({best_id, 1.0});
+        return;
+    }
+    std::vector<std::pair<float, int>> cands;
+    cands.reserve((size_t)n);
+    for (int i = 0; i < n; ++i) {
+        cands.push_back({vals[i], ids[i]});
+    }
+    std::sort(cands.begin(), cands.end(), [](const auto& a, const auto& b) {
+        return a.first > b.first;
+    });
+    if (sp.top_k > 0 && (int)cands.size() > sp.top_k) {
+        cands.resize((size_t)sp.top_k);
+    }
+    const float inv_t = 1.0f / sp.temperature;
+    double sum = 0.0;
+    std::vector<double> probs(cands.size());
+    for (size_t i = 0; i < cands.size(); ++i) {
+        probs[i] = std::exp((double)((cands[i].first - max_l) * inv_t));
+        sum += probs[i];
+    }
+    if (sum <= 0.0) {
+        out_dist.push_back({best_id, 1.0});
+        return;
+    }
+    const double inv_sum = 1.0 / sum;
+    for (double& p : probs) p *= inv_sum;
+
+    size_t keep = probs.size();
+    if (sp.top_p > 0.0f && sp.top_p < 1.0f) {
+        double cum = 0.0;
+        for (size_t i = 0; i < probs.size(); ++i) {
+            cum += probs[i];
+            if (cum >= (double)sp.top_p) {
+                keep = i + 1;
+                break;
+            }
+        }
+    }
+    double kept_sum = 0.0;
+    for (size_t i = 0; i < keep; ++i) kept_sum += probs[i];
+    if (kept_sum <= 0.0) {
+        out_dist.push_back({best_id, 1.0});
+        return;
+    }
+    const double inv_kept = 1.0 / kept_sum;
+    out_dist.reserve(keep);
+    for (size_t i = 0; i < keep; ++i) {
+        out_dist.push_back({cands[i].second, probs[i] * inv_kept});
+    }
+}
+
+void build_filtered_dist(const float* logits, int V, const NcSampleParams& sp,
+                         std::vector<std::pair<int, double>>& out_dist) {
+    out_dist.clear();
+    if (V <= 0) return;
+    float max_l = logits[0];
+    int best = 0;
+    for (int i = 1; i < V; ++i) {
+        if (logits[i] > max_l) {
+            max_l = logits[i];
+            best = i;
+        }
+    }
+    if (sp.temperature <= 0.0f) {
+        out_dist.push_back({best, 1.0});
+        return;
+    }
+    const float inv_t = 1.0f / sp.temperature;
+    float min_logit_cut = -1e30f;
+    if (sp.min_p > 0.0f && sp.min_p < 1.0f) {
+        min_logit_cut = max_l + sp.temperature * std::log(sp.min_p);
+    }
+    std::vector<std::pair<float, int>> cands;
+    cands.reserve(4096);
+    for (int i = 0; i < V; ++i) {
+        const float l = logits[i];
+        if (l >= min_logit_cut) cands.push_back({l, i});
+    }
+    if (cands.empty()) {
+        out_dist.push_back({best, 1.0});
+        return;
+    }
+    std::sort(cands.begin(), cands.end(), [](const auto& a, const auto& b) {
+        return a.first > b.first;
+    });
+    if (sp.top_k > 0 && (int)cands.size() > sp.top_k) {
+        cands.resize((size_t)sp.top_k);
+    }
+    double sum = 0.0;
+    std::vector<double> probs(cands.size());
+    for (size_t i = 0; i < cands.size(); ++i) {
+        probs[i] = std::exp((double)((cands[i].first - max_l) * inv_t));
+        sum += probs[i];
+    }
+    if (sum <= 0.0) {
+        out_dist.push_back({best, 1.0});
+        return;
+    }
+    const double inv_sum = 1.0 / sum;
+    for (double& p : probs) p *= inv_sum;
+
+    size_t keep = probs.size();
+    if (sp.top_p > 0.0f && sp.top_p < 1.0f) {
+        double cum = 0.0;
+        for (size_t i = 0; i < probs.size(); ++i) {
+            cum += probs[i];
+            if (cum >= (double)sp.top_p) {
+                keep = i + 1;
+                break;
+            }
+        }
+    }
+    double kept_sum = 0.0;
+    for (size_t i = 0; i < keep; ++i) kept_sum += probs[i];
+    if (kept_sum <= 0.0) {
+        out_dist.push_back({best, 1.0});
+        return;
+    }
+    const double inv_kept = 1.0 / kept_sum;
+    out_dist.reserve(keep);
+    for (size_t i = 0; i < keep; ++i) {
+        out_dist.push_back({cands[i].second, probs[i] * inv_kept});
+    }
+}
+
+int sample_from_dist(const std::vector<std::pair<int, double>>& dist, std::mt19937_64& rng) {
+    if (dist.empty()) return 0;
+    std::uniform_real_distribution<double> udist(0.0, 1.0);
+    const double r = udist(rng);
+    double acc = 0.0;
+    for (size_t i = 0; i < dist.size(); ++i) {
+        acc += dist[i].second;
+        if (r <= acc) return dist[i].first;
+    }
+    return dist.back().first;
+}
+
+double dist_prob_of(const std::vector<std::pair<int, double>>& dist, int tid) {
+    for (const auto& kv : dist) {
+        if (kv.first == tid) return kv.second;
+    }
+    return 0.0;
+}
+
+}  // namespace
+
+bool NcEngine::step_mtp_sampled(int last_token, int depth, const NcSampleParams& sp,
+                                std::mt19937_64& rng, std::vector<int>& out_tokens, std::string& err) {
+    if (sp.temperature <= 0.0f) {
+        return step_mtp_greedy(last_token, depth, out_tokens, err);
+    }
+    out_tokens.clear();
+    depth = std::min(depth, std::min(5, std::max(0, opts_.max_ctx - cur_pos_ - 1)));
+    const bool have_lookup = (impl_->suffix_drafter && opts_.lookup_min_match > 0);
+    if (opts_.max_chunk > 1) depth = std::min(depth, opts_.max_chunk - 1);
+    const int V = cfg_.vocab_size;
+
+    if ((!impl_->mtp.loaded || depth <= 0) && !have_lookup) {
+        std::vector<float> single_logits;
+        if (!forward_tokens(&last_token, 1, true, &single_logits, nullptr, err)) return false;
+        std::vector<std::pair<int, double>> p_dist;
+        build_filtered_dist(single_logits.data(), (int)single_logits.size(), sp, p_dist);
+        out_tokens.push_back(sample_from_dist(p_dist, rng));
+        return true;
+    }
+
+    const int H = cfg_.dim;
+    auto& gl = impl_->gpus.back();
+    auto& m = impl_->mtp;
+    NC_CUDA_CHECK(cudaSetDevice(gl.dev_id));
+
+    const int saved_pos = cur_pos_;
+    const int saved_mtp_pos = m.pos;
+
+    std::vector<int> draft_ids;
+    std::vector<std::vector<std::pair<int, double>>> q_dists;
+    std::vector<double> q_probs;
+    bool used_lookup = false;
+    if (have_lookup) {
+        impl_->sync_suffix_and_append(active_tokens_, last_token);
+        const int max_l = std::clamp(opts_.lookup_max_t, 1, 5);
+        int32_t lbuf[5] = {};
+        const int ln = impl_->suffix_drafter->propose(max_l, lbuf);
+        const int min_accept_len = (impl_->mtp.loaded && depth >= 2) ? 2 : 1;
+        if (ln >= min_accept_len && saved_pos + 1 + ln < opts_.max_ctx) {
+            draft_ids.reserve((size_t)ln);
+            q_dists.resize((size_t)ln);
+            q_probs.resize((size_t)ln, 1.0);
+            for (int i = 0; i < ln; ++i) {
+                draft_ids.push_back((int)lbuf[i]);
+                q_dists[(size_t)i].push_back({(int)lbuf[i], 1.0});
+            }
+            used_lookup = true;
+        }
+    }
+
+    if (!used_lookup) {
+        if (!impl_->mtp.loaded || depth <= 0) {
+            std::vector<float> single_logits;
+            if (!forward_tokens(&last_token, 1, true, &single_logits, nullptr, err)) return false;
+            std::vector<std::pair<int, double>> p_dist;
+            build_filtered_dist(single_logits.data(), (int)single_logits.size(), sp, p_dist);
+            out_tokens.push_back(sample_from_dist(p_dist, rng));
+            return true;
+        }
+        const int need_mtp_kv = std::min(opts_.max_ctx, std::max(cur_pos_, m.pos) + depth + 1);
+        if (!impl_->ensure_kv_mapped(need_mtp_kv, cfg_, opts_, stats_, err)) return false;
+        draft_ids.reserve((size_t)depth);
+        q_dists.reserve((size_t)depth);
+        q_probs.reserve((size_t)depth);
+        const bool use_gpu_minp = (sp.min_p > 0.0f && sp.min_p < 1.0f && gl.d_cand_ids != nullptr);
+        const float delta_cut = use_gpu_minp ? (sp.temperature * std::log(sp.min_p)) : -1e30f;
+        std::vector<int32_t> h_cand_ids;
+        std::vector<float> h_cand_vals;
+        if (use_gpu_minp) {
+            h_cand_ids.resize((size_t)GpuCtx::kMaxSampleCands);
+            h_cand_vals.resize((size_t)GpuCtx::kMaxSampleCands);
+        }
+        int cur_tok = last_token;
+        __nv_bfloat16* cur_h = gl.d_saved_last_h;
+
+        for (int d = 0; d < depth; ++d) {
+            if (m.pos >= opts_.max_ctx) break;
+            impl_->run_mtp_step(gl, cfg_, cur_tok, cur_h, gl.d_final_h,
+                                opts_.shortcut_overlap, opts_.promote_thresh, stats_, d > 0);
+            cur_h = gl.d_final_h;
+            nc_linear_f32(gl.cublas, gl.d_final_h, gl.output_w, gl.d_logits, 1, gl.d_fp8_deq, gl.stream, nullptr, gl.d_act_q8, gl.fp8_deq_elems);
+            std::vector<std::pair<int, double>> qd;
+            bool built_gpu = false;
+            if (use_gpu_minp) {
+                nc_argmax_f32(gl.d_logits, V, gl.d_argmax_id, gl.d_argmax_val, gl.stream);
+                nc_filter_logits_minp_f32(gl.d_logits, V, gl.d_argmax_val, delta_cut,
+                                          gl.d_cand_ids, gl.d_cand_vals, gl.d_cand_cnt,
+                                          GpuCtx::kMaxSampleCands, gl.stream);
+                int32_t cnt = 0, best_id = 0;
+                float max_l = 0.0f;
+                cudaMemcpyAsync(&cnt, gl.d_cand_cnt, sizeof(int32_t), cudaMemcpyDeviceToHost, gl.stream);
+                cudaMemcpyAsync(&best_id, gl.d_argmax_id, sizeof(int32_t), cudaMemcpyDeviceToHost, gl.stream);
+                cudaMemcpyAsync(&max_l, gl.d_argmax_val, sizeof(float), cudaMemcpyDeviceToHost, gl.stream);
+                cudaStreamSynchronize(gl.stream);
+                if (cnt > 0 && cnt <= GpuCtx::kMaxSampleCands) {
+                    cudaMemcpyAsync(h_cand_ids.data(), gl.d_cand_ids, (size_t)cnt * sizeof(int32_t), cudaMemcpyDeviceToHost, gl.stream);
+                    cudaMemcpyAsync(h_cand_vals.data(), gl.d_cand_vals, (size_t)cnt * sizeof(float), cudaMemcpyDeviceToHost, gl.stream);
+                    cudaStreamSynchronize(gl.stream);
+                    build_filtered_dist_from_cands(h_cand_ids.data(), h_cand_vals.data(), cnt, max_l, best_id, sp, qd);
+                    built_gpu = true;
+                }
+            }
+            if (!built_gpu) {
+                if ((int)impl_->mtp_draft_logits_host.size() < V) {
+                    impl_->mtp_draft_logits_host.resize((size_t)V);
+                }
+                cudaMemcpyAsync(impl_->mtp_draft_logits_host.data(), gl.d_logits,
+                                (size_t)V * sizeof(float), cudaMemcpyDeviceToHost, gl.stream);
+                cudaStreamSynchronize(gl.stream);
+                build_filtered_dist(impl_->mtp_draft_logits_host.data(), V, sp, qd);
+            }
+            const int pred = sample_from_dist(qd, rng);
+            const double qp = dist_prob_of(qd, pred);
+            draft_ids.push_back(pred);
+            q_dists.push_back(std::move(qd));
+            q_probs.push_back(qp);
+            cur_tok = pred;
+        }
+    }
+
+    if (used_lookup && impl_->mtp.loaded) {
+        cudaMemcpyAsync(gl.d_mtp_x, gl.d_saved_last_h, (size_t)H * 2, cudaMemcpyDeviceToDevice, gl.stream);
+    }
+    bool old_mtp_flag = m.loaded;
+    m.loaded = false;
+    impl_->record_gdp_hist = true;
+    std::vector<int> verify_in;
+    verify_in.push_back(last_token);
+    for (int d : draft_ids) verify_in.push_back(d);
+    const int Vlen = (int)verify_in.size();
+
+    bool ok = forward_tokens(verify_in.data(), Vlen, false, nullptr, nullptr, err);
+    impl_->record_gdp_hist = false;
+    m.loaded = old_mtp_flag;
+    if (!ok) return false;
+
+    NC_CUDA_CHECK(cudaSetDevice(gl.dev_id));
+    nc_linear_f32(gl.cublas, gl.d_final_h, gl.output_w, gl.d_logits, Vlen, gl.d_fp8_deq, gl.stream, nullptr, gl.d_act_q8, gl.fp8_deq_elems);
+    const bool use_gpu_minp_v = (sp.min_p > 0.0f && sp.min_p < 1.0f && gl.d_cand_ids != nullptr && Vlen <= GpuCtx::kMaxSamplePos);
+    const float delta_cut_v = use_gpu_minp_v ? (sp.temperature * std::log(sp.min_p)) : -1e30f;
+    int32_t h_v_cnt[GpuCtx::kMaxSamplePos] = {};
+    int32_t h_v_best[GpuCtx::kMaxSamplePos] = {};
+    float   h_v_max[GpuCtx::kMaxSamplePos] = {};
+    bool all_gpu_cands = false;
+    if (use_gpu_minp_v) {
+        for (int i = 0; i < Vlen; ++i) {
+            nc_argmax_f32(gl.d_logits + (size_t)i * (size_t)V, V, gl.d_argmax_id, gl.d_argmax_val, gl.stream);
+            nc_filter_logits_minp_f32(gl.d_logits + (size_t)i * (size_t)V, V, gl.d_argmax_val, delta_cut_v,
+                                      gl.d_cand_ids + (size_t)i * GpuCtx::kMaxSampleCands,
+                                      gl.d_cand_vals + (size_t)i * GpuCtx::kMaxSampleCands,
+                                      gl.d_cand_cnt + i, GpuCtx::kMaxSampleCands, gl.stream);
+            cudaMemcpyAsync(&h_v_max[i], gl.d_argmax_val, sizeof(float), cudaMemcpyDeviceToHost, gl.stream);
+            cudaMemcpyAsync(&h_v_best[i], gl.d_argmax_id, sizeof(int32_t), cudaMemcpyDeviceToHost, gl.stream);
+        }
+        cudaMemcpyAsync(h_v_cnt, gl.d_cand_cnt, (size_t)Vlen * sizeof(int32_t), cudaMemcpyDeviceToHost, gl.stream);
+        cudaStreamSynchronize(gl.stream);
+        all_gpu_cands = true;
+        for (int i = 0; i < Vlen; ++i) {
+            if (h_v_cnt[i] <= 0 || h_v_cnt[i] > GpuCtx::kMaxSampleCands) {
+                all_gpu_cands = false;
+                break;
+            }
+        }
+    }
+    std::vector<int32_t> h_v_ids;
+    std::vector<float> h_v_vals;
+    if (all_gpu_cands) {
+        h_v_ids.resize((size_t)GpuCtx::kMaxSampleCands);
+        h_v_vals.resize((size_t)GpuCtx::kMaxSampleCands);
+    } else {
+        const size_t total_verify_floats = (size_t)Vlen * (size_t)V;
+        if (impl_->mtp_verify_logits_host.size() < total_verify_floats) {
+            impl_->mtp_verify_logits_host.resize(total_verify_floats);
+        }
+        cudaMemcpyAsync(impl_->mtp_verify_logits_host.data(), gl.d_logits,
+                        total_verify_floats * sizeof(float), cudaMemcpyDeviceToHost, gl.stream);
+        cudaStreamSynchronize(gl.stream);
+    }
+
+    auto fill_verify_dist = [&](int pos_i, std::vector<std::pair<int, double>>& out_p) {
+        if (all_gpu_cands) {
+            const int cnt = h_v_cnt[pos_i];
+            cudaMemcpyAsync(h_v_ids.data(), gl.d_cand_ids + (size_t)pos_i * GpuCtx::kMaxSampleCands,
+                            (size_t)cnt * sizeof(int32_t), cudaMemcpyDeviceToHost, gl.stream);
+            cudaMemcpyAsync(h_v_vals.data(), gl.d_cand_vals + (size_t)pos_i * GpuCtx::kMaxSampleCands,
+                            (size_t)cnt * sizeof(float), cudaMemcpyDeviceToHost, gl.stream);
+            cudaStreamSynchronize(gl.stream);
+            build_filtered_dist_from_cands(h_v_ids.data(), h_v_vals.data(), cnt, h_v_max[pos_i], h_v_best[pos_i], sp, out_p);
+        } else {
+            build_filtered_dist(impl_->mtp_verify_logits_host.data() + (size_t)pos_i * (size_t)V, V, sp, out_p);
+        }
+    };
+
+    int accepted = 0;
+    std::vector<std::pair<int, double>> p_dist;
+    std::vector<std::pair<int, double>> res_dist;
+    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    for (int d = 0; d < (int)draft_ids.size(); ++d) {
+        fill_verify_dist(d, p_dist);
+        const int x = draft_ids[(size_t)d];
+        const double p_x = dist_prob_of(p_dist, x);
+        const double q_x = q_probs[(size_t)d];
+        const double u = u01(rng);
+        if (q_x > 0.0 && u * q_x <= p_x) {
+            out_tokens.push_back(x);
+            accepted++;
+        } else {
+            res_dist.clear();
+            double res_sum = 0.0;
+            for (const auto& kv : p_dist) {
+                const double w = std::max(0.0, kv.second - dist_prob_of(q_dists[(size_t)d], kv.first));
+                if (w > 0.0) {
+                    res_dist.push_back({kv.first, w});
+                    res_sum += w;
+                }
+            }
+            if (res_sum > 1e-12) {
+                const double inv_res = 1.0 / res_sum;
+                for (auto& kv : res_dist) kv.second *= inv_res;
+                out_tokens.push_back(sample_from_dist(res_dist, rng));
+            } else {
+                out_tokens.push_back(sample_from_dist(p_dist, rng));
+            }
+            break;
+        }
+    }
+    if (accepted == (int)draft_ids.size()) {
+        fill_verify_dist((int)draft_ids.size(), p_dist);
+        out_tokens.push_back(sample_from_dist(p_dist, rng));
+    }
+
+    if (used_lookup) {
+        impl_->suffix_drafter->observe((int)draft_ids.size(), accepted);
+        stats_.lookup_drafted += (uint64_t)draft_ids.size();
+        stats_.lookup_accepted += (uint64_t)accepted;
+        stats_.lookup_steps += 1;
+    } else {
+        stats_.mtp_drafted += (uint64_t)draft_ids.size();
+        stats_.mtp_accepted += (uint64_t)accepted;
+        stats_.mtp_steps += 1;
+    }
+
+    if (accepted < (int)draft_ids.size()) {
+        const size_t q_sz = (size_t)cfg_.gdp_q_dim() * 3;
+        const size_t k_sz = (size_t)cfg_.gdp_k_dim() * 3;
+        const size_t v_sz = (size_t)cfg_.gdp_v_dim() * 3;
+        const size_t s_sz = (size_t)cfg_.gdp_n_v_heads * cfg_.gdp_v_head_dim * cfg_.gdp_qk_head_dim;
+        for (int b = 0; b < (int)impl_->blocks.size(); ++b) {
+            const auto& bw = impl_->blocks[(size_t)b];
+            if (bw.spec.mixer != MixerKind::GDP) continue;
+            auto& g = impl_->gpus[(size_t)bw.gpu_slot];
+            cudaSetDevice(g.dev_id);
+            auto& gs = impl_->gdp_states[(size_t)bw.spec.gdp_idx];
+            cudaMemcpyAsync(gs.q_conv, gs.q_conv_hist + (size_t)accepted * q_sz, q_sz * 2, cudaMemcpyDeviceToDevice, g.stream);
+            cudaMemcpyAsync(gs.k_conv, gs.k_conv_hist + (size_t)accepted * k_sz, k_sz * 2, cudaMemcpyDeviceToDevice, g.stream);
+            cudaMemcpyAsync(gs.v_conv, gs.v_conv_hist + (size_t)accepted * v_sz, v_sz * 2, cudaMemcpyDeviceToDevice, g.stream);
+            cudaMemcpyAsync(gs.ssm,    gs.ssm_hist    + (size_t)accepted * s_sz, s_sz * 4, cudaMemcpyDeviceToDevice, g.stream);
+        }
+        cur_pos_ = saved_pos + accepted + 1;
+        active_tokens_.resize((size_t)cur_pos_);
+        NC_CUDA_CHECK(cudaSetDevice(gl.dev_id));
+        if (impl_->mtp.loaded) {
+            if (used_lookup) {
+                if (m.pos < opts_.max_ctx) {
+                    impl_->run_mtp_step(gl, cfg_, last_token, gl.d_mtp_x, nullptr,
+                                        opts_.shortcut_overlap, opts_.promote_thresh, stats_);
+                }
+                if (accepted > 0 && m.pos < opts_.max_ctx) {
+                    const int catchup = std::min(accepted, opts_.max_ctx - m.pos);
+                    impl_->run_mtp_batch(gl, cfg_, draft_ids.data(), gl.d_final_h, catchup, nullptr,
+                                         opts_.shortcut_overlap, opts_.promote_thresh, stats_);
+                }
+            } else {
+                m.pos = saved_mtp_pos + accepted + 1;
+            }
+        }
+        cudaMemcpyAsync(gl.d_saved_last_h, gl.d_final_h + (size_t)accepted * H, (size_t)H * 2, cudaMemcpyDeviceToDevice, gl.stream);
+    } else if (impl_->mtp.loaded) {
         NC_CUDA_CHECK(cudaSetDevice(gl.dev_id));
         if (used_lookup) {
             if (m.pos < opts_.max_ctx) {

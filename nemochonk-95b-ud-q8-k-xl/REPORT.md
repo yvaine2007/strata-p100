@@ -24,6 +24,11 @@
 > **Why `UD-Q8_K_XL` over `MXFP4_MOE`?**  
 > Both keep the 95B routed experts in Mistral's native **MXFP4** (`46.22 GiB`). `UD-Q8_K_XL` preserves the dense trunk (attention, GDP, embeddings, dense FFN) at near-original FP16/BF16/F32 precision (`8.56 GiB` in VRAM) instead of quantizing the trunk to `Q8_0` (`5.23 GiB`). In the 32K/16K test, `UD-Q8_K_XL` reached **87.4%** MTP acceptance (`49.15 tok/s` decode) while staying well above 500 tok/s prefill (`570.67–581.77 tok/s`).
 
+### Live HTTP (`temperature=1.0, top_p=1.0, min_p=0.005`) Coding Prompt Measurements
+In OpenCode / sampled serving (`temperature > 0`), `strata-nemochonk` previously fell back to single-token decode (~30–35 tok/s, zero MTP). Adding lossless speculative sampling (`NcEngine::step_mtp_sampled`) + GPU `min_p` candidate compaction (`nc_filter_logits_minp_f32`) enables full MTP at `temperature=1.0`:
+- **Host-side sampled MTP (initial):** `33.3 tok/s` (`287/448` = 64.1% accept, 5 MiB D2H + CPU `262K` vocab scan per step)
+- **GPU `min_p` compacted sampled MTP (`--mtp-depth 2`):** **`37.7 tok/s`** (`289/444` = 65.1% accept, `61.2 ms/step`) — note that real coding prompts at `temperature=1.0` naturally have lower MTP acceptance (~65%) and different hot experts than synthetic greedy `--bench` (75.5%–87.4% accept, `45.3–49.15 tok/s`).
+
 ---
 
 ## 2. Optimizations Implemented

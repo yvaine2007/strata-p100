@@ -3010,6 +3010,35 @@ void nc_argmax_f32(const float* logits, int V, int32_t* d_out_id, float* d_out_v
     k_argmax_f32_p2<<<1, 32, 0, stream>>>(d_out_val + 1, d_out_id + 1, blocks, d_out_id, d_out_val);
 }
 
+__global__ void k_filter_logits_minp_f32(const float* __restrict__ logits, int V,
+                                         const float* __restrict__ d_max_val, float delta_cut,
+                                         int32_t* __restrict__ d_cand_ids,
+                                         float* __restrict__ d_cand_vals,
+                                         int32_t* __restrict__ d_cand_cnt,
+                                         int max_cands) {
+    const float thresh = d_max_val[0] + delta_cut;
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < V; i += gridDim.x * blockDim.x) {
+        const float v = logits[i];
+        if (v >= thresh) {
+            const int idx = atomicAdd(d_cand_cnt, 1);
+            if (idx < max_cands) {
+                d_cand_ids[idx] = i;
+                d_cand_vals[idx] = v;
+            }
+        }
+    }
+}
+
+void nc_filter_logits_minp_f32(const float* logits, int V,
+                               const float* d_max_val, float delta_cut,
+                               int32_t* d_cand_ids, float* d_cand_vals,
+                               int32_t* d_cand_cnt, int max_cands,
+                               cudaStream_t stream) {
+    cudaMemsetAsync(d_cand_cnt, 0, sizeof(int32_t), stream);
+    k_filter_logits_minp_f32<<<64, 256, 0, stream>>>(
+        logits, V, d_max_val, delta_cut, d_cand_ids, d_cand_vals, d_cand_cnt, max_cands);
+}
+
 // ---- Asymmetric Peer Experts Direct Hardware Signaling (PTX system-scope release/acquire + bounded timeout) ----
 __device__ __forceinline__ void nc_st_release_sys_u32(uint32_t* ptr, uint32_t val) {
 #if !defined(__HIP_PLATFORM_AMD__) && defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 700)
