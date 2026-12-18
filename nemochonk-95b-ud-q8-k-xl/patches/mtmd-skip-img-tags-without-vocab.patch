@@ -1,0 +1,22 @@
+diff --git a/tools/mtmd/mtmd.cpp b/tools/mtmd/mtmd.cpp
+index f9dbfad..11d7ac4 100644
+--- a/tools/mtmd/mtmd.cpp
++++ b/tools/mtmd/mtmd.cpp
+@@ -2023,7 +2023,7 @@ struct mtmd_tokenizer {
+                 return 2;
+             }
+ 
+-            if (!ctx->img_beg.empty()) {
++            if (!ctx->img_beg.empty() && vocab != nullptr) {
+                 add_text(ctx->img_beg, true); // add image begin token
+             }
+             if (ctx->has_prompt_img_size) {
+@@ -2240,7 +2240,7 @@ struct mtmd_tokenizer {
+                 cur.entries.emplace_back(std::move(chunk));
+             }
+ 
+-            if (!ctx->img_end.empty()) {
++            if (!ctx->img_end.empty() && vocab != nullptr) {
+                 add_text(ctx->img_end, true); // add image end token
+             }
+ 
