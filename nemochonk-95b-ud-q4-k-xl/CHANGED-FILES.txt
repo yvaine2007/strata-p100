@@ -1,0 +1,23 @@
+ M engine/include/strata/kernels/dp4a.hpp
+ M engine/src/nemochonk/CMakeLists.txt
+ M engine/src/nemochonk/nc_cpu_mxfp4.cpp
+ M engine/src/nemochonk/nc_cpu_mxfp4.hpp
+ M engine/src/nemochonk/nc_cpu_mxfp4_avx2.cpp
+ M engine/src/nemochonk/nc_engine.cu
+ M engine/src/nemochonk/nc_engine.hpp
+ M engine/src/nemochonk/nc_gguf.hpp
+ M engine/src/nemochonk/nc_http_server.hpp
+ M engine/src/nemochonk/nc_kernels.cu
+ M engine/src/nemochonk/nc_kernels.cuh
+ M engine/src/nemochonk/nc_kquant_kernels.cu
+ M engine/src/nemochonk/nc_main.cpp
+ M engine/src/nemochonk/nc_unit_test.cpp
+ M terminal/serve/nemochonk_dialect.py
+ M terminal/serve/server.py
+?? engine/src/nemochonk/nc_dflash2.cu
+?? engine/src/nemochonk/nc_dflash2.hpp
+?? engine/src/nemochonk/nc_engine.cu.bak-pre-trunk-q8
+?? engine/src/nemochonk/nc_kquant_kernels.cu.bak-pre-w8a16
+?? mistral5-nemochonk-p100-strata.patch
+?? terminal/tools/make_tekken_draft_vocab.py
+?? terminal/tools/nemochonk_tokenizer.py

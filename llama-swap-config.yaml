@@ -1,5 +1,5 @@
-# llama-swap in front of Strata: port 8080. Smart (Swift 1.5 IQ3_S_G8) is preloaded; smart-q5 (UD-Q5_K_XL, max quality) and
-# smart-abliterated (Q5, huihui-ai) load on demand - one model at a time (the P100 and the RAM hold one).
+# llama-swap in front of Strata: port 8080. Qwen4 Q6_K is preloaded at startup (Qwen4 Q8 removed 2026-12-13); the other
+# models load on demand (Inkling, MedGemma, and Qwen4 Q4_K_XL removed 2026-12-04) (smart-q5 and smart-abliterated Q5 deleted 2026-12-03) - one model at a time (the P100 and the RAM hold one).
 # Dedicated single-model setup.
 healthCheckTimeout: 600     # a cold start reads ~85 GB of model files
 startPort: 10001
@@ -22,136 +22,30 @@ upstream:
     - '^/v1/models$'
 
 models:
-  smart:
-    name: "Smart: Swift 1.5 Qwen3.8-Flash-Next IQ3_S_G8 (UkisAI GSQ-RCO)"
-    description: "UkisAI's Swift 1.5 fine-tune of Qwen3.8-Flash-Next (thinks shorter), IQ3_S with its linear-attention matrices in Q8_0. P100 kernels and settings. 256K context, reads pictures. Uses ~86 GB of RAM."
-    # since 2026-11-26: Swift 1.5 IQ3_S_G8 (files /mnt/models/strata-data/swift-g8; tests ~/swift-g8-test: same
-    # correctness and speed per token as the ISTA IQ3_S it replaced, 26% less time per task). Run config = the old
-    # Smart's with the model, pack, tokenizer and picture-encoder paths changed. Known issue checked: Strata #6503.
-    # before 2026-11-26: ISTA-DASLab Qwen3.8-Flash-Next IQ3_S (files moved to the Trash), run config smart-iq3s-0211-kvres.json
-    cmd: /home/test/.local/bin/strata-launch-0211 /mnt/models/strata/run/swift-g8/swift-iq3s-g8.json ${PORT}
-    env:
-      - "STRATA_ALLOWED_HOSTS=test.local,test"
-      - "STRATA_ADAPT_OVERLAP=1"
-      - "STRATA_ADAPT_OVERLAP_RESIDENT=1"
-      - "STRATA_EXCHANGE_ROTATE=1"
-      - "STRATA_DENSE_F32=1"
-      - "STRATA_PATTN_SM60=1"
-    aliases:
-      - "q3"
-      - "iq3"
-      - "g8"
-      - "swift"
-      - "swift-g8"
-    ttl: 0
-  smart-ista:
-    name: "Smart ISTA Looped: Looped-Qwen3.8-Flash-Next (T=2) IQ3_S"
-    description: "ISTA-DASLab's GSQ-RCO IQ3_S of Qwen3.8-Flash-Next with alesha-pro's Looped-Qwen3.8-Flash-Next T=2 recurrent-depth adapter (core [16,32), coda LoRAs), custom P100 sm_60 FP16 loop kernels, looped core-weighted expert cache, DFlash 2 drafter, int8 K/V, and PLE in RAM. 256K context, reads pictures. Uses ~86 GB of RAM."
-    cmd: /home/test/.local/bin/strata-launch-0211 /mnt/models/strata/run/ista-iq3s/ista-iq3s.json ${PORT}
-    env:
-      - "STRATA_ALLOWED_HOSTS=test.local,test"
-      - "STRATA_ADAPT_OVERLAP=1"
-      - "STRATA_ADAPT_OVERLAP_RESIDENT=1"
-      - "STRATA_EXCHANGE_ROTATE=1"
-      - "STRATA_DENSE_F32=1"
-      - "STRATA_PATTN_SM60=1"
-      - "STRATA_LOOP_SM60=1"
-      - "STRATA_LOOP_FP16=1"
-      - "STRATA_LOOP_PROFILE_WEIGHT=1.8"
-    aliases:
-      - "ista"
-      - "ista-iq3s"
-      - "looped"
-    ttl: 0
-  smart-q5:
-    name: "Smart Q5: Qwen3.8-Flash-Next UD-Q5_K_XL (Unsloth, max quality)"
-    description: "Unsloth UD-Q5_K_XL, set for fidelity: fp16 K/V, no expert skipping, exact kernels, Q8_0 n-gram table read from the NVMe. 256K context, reads pictures. ~30 tok/s (25.6 slowest case, 29 at 128K, bench 2026-11-20). Uses ~112 GB of RAM."
-    # settings live in the run config (kernels, K/V, expert skip, prefill share, conversation cache 4 GiB): /mnt/models/strata/run/q5/smart-q5.json
-    cmd: /home/test/.local/bin/strata-launch-0211 /mnt/models/strata/run/q5/smart-q5.json ${PORT}
-    env:
-      - "STRATA_ALLOWED_HOSTS=test.local,test"
-      - "STRATA_LAUNCH_MIN_AVAIL_GB=100"   # wait until the previous model has released its RAM (Q5 needs ~105 GiB)
-      - "STRATA_ADAPT_OVERLAP=1"           # same tokens; a no-op on the P100's switch set, kept like Smart
-      - "STRATA_ADAPT_OVERLAP_RESIDENT=1"
-      - "STRATA_EXCHANGE_ROTATE=1"         # removes a host memcpy when experts swap with the GPU cache; same bits
-      - "STRATA_DENSE_F32=1"               # prompt-path dense GEMMs in FP32 (more precise than FP16)
-      # not STRATA_PATTN_SM60: it is the int8-K/V prompt attention kernel, and Q5 keeps its K/V in fp16
-    aliases:
-      - "q5"
-      - "smart-max"
-    ttl: 0
-  smart-abliterated:
-    name: "Smart Abliterated Q5: Qwen3.8-Flash-Next UD-Q5_K_XL (huihui-ai v2)"
-    description: "huihui-ai's abliterated (uncensored) v2 of the same Unsloth UD-Q5_K_XL, with exactly the Smart Q5 settings: fp16 K/V, no expert skipping, exact kernels. 256K context, reads pictures. Uses ~112 GB of RAM."
-    # same run config as smart-q5 with only the model/pack paths changed (made by ~/install-abliterated-q5.sh): /mnt/models/strata/run/q5/smart-q5-abl.json
-    # before 2026-11-20 (DavidAU IQ3_S, deleted): cmd: /home/test/.local/bin/strata-launch-0211 /home/test/models-sata/Qwen3.8-Flash-Next-DavidAU-Abliterated-IQ3_S/strata-abliterated-iq3s.json ${PORT}
-    cmd: /home/test/.local/bin/strata-launch-0211 /mnt/models/strata/run/q5/smart-q5-abl.json ${PORT}
-    env:
-      - "STRATA_ALLOWED_HOSTS=test.local,test"
-      - "STRATA_LAUNCH_MIN_AVAIL_GB=100"   # wait until the previous model has released its RAM (Q5 needs ~105 GiB)
-      - "STRATA_ADAPT_OVERLAP=1"
-      - "STRATA_ADAPT_OVERLAP_RESIDENT=1"
-      - "STRATA_EXCHANGE_ROTATE=1"
-      - "STRATA_DENSE_F32=1"
-      # not STRATA_PATTN_SM60 (int8-K/V prompt kernel), same as smart-q5
-    aliases:
-      - "abl"
-      - "q5-abl"
-    ttl: 0
-
-  inkling:
-    name: "Inkling-2-Mini IQ3_S (ISTA-DASLab GSQ-RCO, P100 build)"
-    description: "Thinking Machines Lab's Inkling-2-Mini (looped MoE, 128 experts), ISTA-DASLab's GSQ-RCO IQ3_S (99.2% of the base model on their benchmarks). PolyStrata engine with P100 kernels and the DFlash 2 drafter, all experts in VRAM. 128K context, reads pictures (encoder on the CPU), thinks before answering (efforts off, minimal, low, medium, high, xhigh, max). Uses ~4 GB of RAM."
-    # added 2026-11-26: files on the SATA SSD (~/models-sata/inkling2), engine + notes ~/Inkling2-P100 (REPORT.md)
-    cmd: /home/test/Inkling2-P100/bin/inkling-launch /home/test/Inkling2-P100/run/inkling-iq3s.json ${PORT}
-    env:
-      - "STRATA_ALLOWED_HOSTS=test.local,test"
-      - "STRATA_LAUNCH_MIN_AVAIL_GB=16"
-    aliases:
-      - "inkling2"
-      - "inkling-iq3s"
-    metadata:
-      reasoning: [off, minimal, low, medium, high, xhigh, max]   # Inkling's own levels (0, 0.1, 0.2, 0.7, 0.9, 0.99, 0.99); read by the OpenCode sync
-    ttl: 0
-
-  qwen4:
-    name: "Qwen4: Qwen4-35B-A3B UD-Q4_K_XL + DFlash2 (Unsloth, P100 sm_60)"
-    description: "Unsloth Qwen4-35B-A3B UD-Q4_K_XL on Strata 0.2.25 q4_lite with RadixArk Qwen4 DFlash2 drafter (Q4_0 + GP100 HFMA2 GEMM + Q4_0 draft head), custom P100 sm_60 XMAD/HFMA2 kernels, multi-token AVX2 Q6_K CPU kernels, 16K prefill chunks, 40x256 expert profile, int8 K/V streaming, Q8_0 engram (PLE) locked in RAM, and CPU vision. 256K context, ~109 tok/s avg decode (~81–131 tok/s), ~1,085–1,186 tok/s long prefill, reads pictures. Uses ~55 GB of RAM."
-    cmd: /home/test/.local/bin/strata-launch-qwen4 /mnt/models/strata/run/qwen4-35b-q4kxl/qwen4-35b-q4kxl.json ${PORT}
-    env:
-      - "STRATA_ALLOWED_HOSTS=test.local,test"
-      - "STRATA_LAUNCH_MIN_AVAIL_GB=58"
-    aliases:
-      - "q4"
-      - "qwen4-35b"
-      - "qwen4-35b-a3b"
-    ttl: 0
-  qwen4-q6:
-    name: "Qwen4 Q6: Qwen4-35B-A3B UD-Q6_K_XL + DFlash2 (Unsloth, P100 sm_60)"
-    description: "Unsloth Qwen4-35B-A3B UD-Q6_K_XL (40x Q6_K/Q6_K experts) on Strata 0.2.25 q4_lite with RadixArk Qwen4 DFlash2 drafter (Q4_0 + GP100 HFMA2 GEMM + Q4_0 draft head), multi-token AVX2 Q6_K CPU kernels, Q6_K NCM=4 GPU experts, 16K prefill chunks, int8 K/V streaming, Q8_0 engram (PLE) locked in RAM, and CPU vision. 256K context, ~108 tok/s avg decode (~75–133 tok/s), ~1,078–1,181 tok/s long prefill, reads pictures. Uses ~63 GB of RAM."
-    cmd: /home/test/.local/bin/strata-launch-qwen4 /mnt/models/strata/run/qwen4-35b-q6kxl/qwen4-35b-q6kxl.json ${PORT}
-    env:
-      - "STRATA_ALLOWED_HOSTS=test.local,test"
-      - "STRATA_LAUNCH_MIN_AVAIL_GB=66"
-    aliases:
-      - "q6"
-      - "qwen4-q6kxl"
-      - "qwen4-35b-q6"
-    ttl: 0
-  qwen4-q8:
-    name: "Qwen4 Q8: Qwen4-35B-A3B Q8_0 + Dec 7 MTP (Unsloth, P100 sm_60)"
-    description: "Unsloth Qwen4-35B-A3B Q8_0 (40x Q8_0/Q8_0 experts) on Strata 0.2.25 q4_lite with Dec 7 updated Unsloth MTP drafter (native IQ4_NL/IQ4_NL experts + Q4_0 projections & draft head, --spec 6 --spec-min-p 0.70), in-place packed Pascal sm_60 XMAD Q8_0 dense & LM head kernels (+0 MiB VRAM), packed GP100 HFMA2 Q8_0 hyper-connections (STRATA_GR_Q8_SM60=12), software-pipelined LDG.128 XMAD Q8_0 GPU experts, GP100 HFMA2 FlashDecoding Split-K int8 decode attention (STRATA_ATTN_SM60_HFMA2=1), always-on multi-CTA QSA selection (STRATA_SELECT_LONG_AT=0), bit-exact multi-token AVX2 Q8_0 CPU kernels, 3,430 VRAM expert slots (--vram-reserve-mib 256, ~144 MiB post-prefill VRAM headroom through 128K–256K ctx), 16K prefill chunks, int8 K/V streaming, BF16 engram (PLE) locked in RAM, and CPU vision. 256K context, ~103–119 tok/s short/code decode and ~95 tok/s sustained at 64K–128K ctx, ~1,125–1,180 tok/s long prefill, reads pictures. Uses ~89 GB of RAM."
-    cmd: /home/test/.local/bin/strata-launch-qwen4 /mnt/models/strata/run/qwen4-35b-q8_0/qwen4-35b-q8_0.json ${PORT}
+  qwen4-q6-k:
+    name: "Qwen4 Q6_K: Qwen4-35B-A3B QUASAR-QAT Q6_K + Dec 7 MTP (P100 sm_60)"
+    description: "QUASAR-QAT Qwen4-35B-A3B Q6_K (40x Q6_K experts) on Strata 0.2.25 q4_lite with Mapping-B LDG.128 XMAD Q6_K GPU expert kernels, coalesced Q6_K GPU dequant, activation-packed AVX2 Q6_K CPU expert rows (~56 GB/s), packed GP100 HFMA2 Q8_0 hyper-connections (STRATA_HC_Q8=1 + STRATA_GR_Q8_SM60=12 + MTP HC_Q8 slab), VRAM slab allocator + #4741 in-place Q8_0 packing (4,655 VRAM slots, 45.5% coverage), GP100 HFMA2 FlashDecoding Split-K int8 decode attention, Dec 7 MTP drafter (native IQ4_NL/IQ4_NL + Q4_0 draft head, --spec 6 --spec-min-p 0.70, STRATA_SPEC_COST=0, repetition_penalty=1.05 / penalty_last_n=256), BF16 engram (PLE) on NVMe locked in RAM, 16K prefill chunks, int8 K/V streaming, and CPU vision. 256K context, 89.3–139.6 tok/s greedy (121.6 avg, 130.7 med), 88.6–134.3 tok/s sampled (116.4 avg, 119.7 med), 1,075–1,179 tok/s long prefill, reads pictures."
+    # added 2026-12-12, optimized & promoted to default startup model 2026-12-13 (qwen4-q8 removed)
+    cmd: /home/test/.local/bin/strata-launch-qwen4 /mnt/models/strata/run/qwen4-35b-q6_k/qwen4-35b-q6_k.json ${PORT}
     env:
       - "STRATA_ALLOWED_HOSTS=test.local,test"
       - "STRATA_LAUNCH_MIN_AVAIL_GB=92"
+    capabilities: { context: 262144 }   # pinned: --max-context 262144; reported in /v1/models even while unloaded (sync tool reads this)
     aliases:
-      - "q8"
-      - "qwen4-q8_0"
-      - "qwen4-35b-q8"
-      - "qwen4-35b-a3b-q8"
+      - "qwen4"
+      - "qwen4-35b"
+      - "qwen4-35b-a3b"
+      - "q6"
+      - "q6_k"
+      - "q6-k"
+      - "qwen4-q6"
+      - "qwen4-q6_k"
+      - "qwen4-q6-k"
+      - "qwen4-35b-q6"
+      - "qwen4-35b-a3b-q6"
+    metadata:
+      reasoning: [off, low, high, max]
     ttl: 0
-
   nemochonk-nano-95b-ud-q8-k-xl:
     name: "Mistral 5 NemoChonk Nano 95B UD-Q8_K_XL + Q8_0 MTP + vision (Strata Web Chat, P100 sm_60)"
     description: "Unsloth UD-Q8_K_XL GGUF (native FP16-converted trunk, MXFP4 routed experts) + Q8_0 MTP drafter (lossless sampled MTP + GPU min_p compaction, 73–87.4% accept) + STRATA_NC_OUTPUT_Q8=1 (75/512 VRAM slots/MoE) + mmproj-F16 Pixtral CPU vision on Strata Web Chat + strata-nemochonk --serve. 256K elastic VMM context (KV grows dynamically in VRAM while evicted MoE experts spill seamlessly to 46.2 GiB RAM); 534 tok/s long prefill (chunk=2048), up to 50.76 tok/s decode at temp=1.0."
@@ -159,6 +53,7 @@ models:
     env:
       - "STRATA_ALLOWED_HOSTS=test.local,test"
       - "STRATA_LAUNCH_MIN_AVAIL_GB=80"
+    capabilities: { context: 262144 }   # pinned: launcher runs --ctx 262144 (elastic VMM); reported in /v1/models even while unloaded (sync tool reads this)
     aliases:
       - "nemochonk"
       - "nemochonk-nano"
@@ -173,9 +68,27 @@ models:
     metadata:
       reasoning: [off, low, high, max]
     ttl: 0
+  nemochonk-nano-95b-ud-q4-k-xl:
+    name: "Mistral 5 NemoChonk Nano 95B UD-Q4_K_XL + Q8_0 MTP + vision (Strata Web Chat, P100 sm_60)"
+    description: "Unsloth UD-Q4_K_XL GGUF (native Q8_0 trunk repacked to planar Q4_P/Q8_P, MXFP4 routed experts) + Q8_0 MTP drafter (128K shortlist + HFMA2/PRMT sm_60 GEMV, 70.9–86.4% accept) + STRATA_NC_TRUNK_Q4=2 (123/512 VRAM slots/MoE = 24.0%) + mmproj-F16 Pixtral CPU vision on Strata Web Chat + strata-nemochonk --serve. 256K elastic VMM context; 598–613 tok/s prefill (pp=2048, chunk=2048), 65.6–77.6 tok/s decode at temp=1.0."
+    cmd: /home/test/.local/bin/strata-launch-nemochonk /mnt/models/strata/run/nemochonk-nano-95b-ud-q4-k-xl/nemochonk-nano-95b-ud-q4-k-xl.json ${PORT}
+    env:
+      - "STRATA_ALLOWED_HOSTS=test.local,test"
+      - "STRATA_LAUNCH_MIN_AVAIL_GB=80"
+    capabilities: { context: 262144 }   # pinned: launcher runs --ctx 262144 (elastic VMM); reported in /v1/models even while unloaded (sync tool reads this)
+    aliases:
+      - "nemochonk-q4"
+      - "nemochonk-ud-q4"
+      - "nemochonk-q4-k-xl"
+      - "nemochonk-ud-q4-k-xl"
+      - "ud-q4-k-xl"
+      - "q4-k-xl"
+    metadata:
+      reasoning: [off, low, high, max]
+    ttl: 0
 
 
 hooks:
   on_startup:
     preload:
-      - "smart"   # the model loaded when the server starts (was "smart-abliterated" from 2026-11-08 to 2026-11-14)
+      - "qwen4-q6-k" # the model loaded when the server starts (was "qwen4-q8" until 2026-12-13)
