@@ -2297,7 +2297,10 @@ bool Dflash2Drafter::draft_launch(const float* taps, int n_new, int64_t pos0, in
         // the KV ring + ring log first (bitwise identical to chunked record_context), then run block-only exec_[0].
         if (!context(taps, n_new, pos0, err)) return false;
     } else if (graph_taps_ != nullptr && graph_taps_ != taps) {
-        err = "dflash2: the taps buffer moved after capture";
+        char buf[160];
+        std::snprintf(buf, sizeof buf, "dflash2: the taps buffer moved after capture (cuda%d: graph=%p, call=%p, n_new=%d, pos0=%lld)",
+                      device_, (const void*) graph_taps_, (const void*) taps, n_new, (long long) pos0);
+        err = buf;
         return false;
     }
     const int g_idx = (wide || spec_ctx_hit) ? 0 : n_new;

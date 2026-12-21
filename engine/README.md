@@ -67,6 +67,8 @@ cmake -S engine/qwen38-0.2.11 -B build-sm60 \
 cmake --build build-sm60 -j$(nproc)
 ```
 
+For **1× P100 + 1× V100**, pass `-DCMAKE_CUDA_ARCHITECTURES="60;70"`. Both `df2_deferred` and `--draft auto` `df2.context_async` are fixed to route through `df2_win_taps()` on `--layer-split`.
+
 Serve via `engine/qwen38-0.2.11/serve/server.py`.
 
 ## Attribution

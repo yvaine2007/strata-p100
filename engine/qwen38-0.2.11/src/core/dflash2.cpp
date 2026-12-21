@@ -1135,7 +1135,13 @@ bool Dflash2Drafter::draft_launch(const float* taps, int n_new, int64_t pos0, in
     if (n_new < 1 || n_new > kRows) { err = "dflash2: draft rows out of range"; return false; }
     const OnDevice on_device(device_);
     const Clock::time_point t0 = Clock::now();
-    if (graph_taps_ != nullptr && graph_taps_ != taps) { err = "dflash2: the taps buffer moved after capture"; return false; }
+    if (graph_taps_ != nullptr && graph_taps_ != taps) {
+        char buf[160];
+        std::snprintf(buf, sizeof buf, "dflash2: the taps buffer moved after capture (cuda%d: graph=%p, call=%p, n_new=%d, pos0=%lld)",
+                      device_, (const void*) graph_taps_, (const void*) taps, n_new, (long long) pos0);
+        err = buf;
+        return false;
+    }
     if (!prof_ && !exec_[n_new]) {
         // the staging must hold valid positions while the capture runs the (empty) kernels' parameter checks
         for (int i = 0; i < 8; ++i) h_meta_[i] = (int32_t) (pos0 + i);
