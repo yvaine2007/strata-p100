@@ -56,7 +56,13 @@ sha256sum /mnt/models/strata-data/looped-qwen38/ckpt_final.{safetensors,json}
 
 ---
 
-### Step 2: Patch Strata 0.2.11
+### Step 2: Patch Strata 0.2.11 (or Skip Using Vendored Engine)
+
+> **Recommended:** A pre-patched, self-contained Strata `0.2.11` tree (with all P100 `sm_60` and loop-adapter changes already applied) is vendored under [`../engine/qwen38-0.2.11/`](../engine/qwen38-0.2.11/). You can skip patching and build directly:
+> ```bash
+> cmake -S engine/qwen38-0.2.11 -B build-sm60 -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=60 -DSTRATA_EXPERIMENTAL_SM60=ON
+> cmake --build build-sm60 -j $(nproc)
+> ```
 
 Choose **one** of the two patch paths depending on your starting tree:
 

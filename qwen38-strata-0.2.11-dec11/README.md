@@ -16,6 +16,11 @@ Incremental Tesla P100 (`sm_60`) updates for **Qwen3.8-Flash-Next** on **Strata 
 
 ## Applying
 
+- **Recommended — Build directly from the vendored engine** ([`../engine/qwen38-0.2.11/`](../engine/qwen38-0.2.11/)):
+  ```bash
+  cmake -S engine/qwen38-0.2.11 -B build-sm60 -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=60 -DSTRATA_EXPERIMENTAL_SM60=ON
+  cmake --build build-sm60 -j $(nproc)
+  ```
 - **On top of `looped-qwen38-iq3s/strata-0.2.11-p100-looped-full.patch`:**
   ```bash
   git apply "/path/to/P100-Strata-Special-Kernels/qwen38-strata-0.2.11-dec11/patches/strata-0.2.11-dec08-dec11-incremental.patch"

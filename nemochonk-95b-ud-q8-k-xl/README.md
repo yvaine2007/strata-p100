@@ -38,7 +38,20 @@ From **[unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF](https://huggingface.co/unsl
 
 ---
 
-## 2. Clone, Patch & Build `strata-nemochonk`
+## 2. Build `strata-nemochonk` (Vendored Engine — Recommended)
+
+You no longer need to clone `RubenTorney/Strata` or apply the patch manually. A pre-patched, self-contained source tree is vendored under [`../engine/nemochonk/`](../engine/nemochonk/):
+
+```bash
+cmake -S engine/nemochonk/engine/src/nemochonk -B build-nemochonk-sm60 \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_ARCHITECTURES=60
+cmake --build build-nemochonk-sm60 -j $(nproc)
+```
+
+*(Serve via `engine/nemochonk/terminal/serve/server.py` with `PYTHONPATH=engine/nemochonk/terminal`.)*
+
+### Legacy Patch Reference
 
 ```bash
 git clone -b feat/nemochonk-nano-95b https://github.com/RubenTorney/Strata.git Strata-nemochonk

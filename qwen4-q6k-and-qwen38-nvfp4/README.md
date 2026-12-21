@@ -56,6 +56,22 @@ New Pascal `sm_60` CUDA and Haswell AVX2 CPU kernels, runtime optimizations, and
 
 ## Applying the Patches & Building
 
+### Recommended — Build Directly From Vendored Engine
+
+The complete pre-patched source tree (including all live Dec 8–16 P100 `sm_60` updates) is vendored under [`../engine/qwen4/`](../engine/qwen4/):
+
+```bash
+cmake -S engine/qwen4/engine -B build-q4lite-sm60 \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_ARCHITECTURES=60 \
+  -DSTRATA_EXPERIMENTAL_SM60=ON
+cmake --build build-q4lite-sm60 -j $(nproc)
+```
+
+*(Serve via `engine/qwen4/terminal/serve/server.py` with `PYTHONPATH=engine/qwen4/terminal`.)*
+
+### Legacy Patch Flow
+
 Choose one of the three `-p1` patches under `patches/`:
 
 - **Option A — Fresh `Niko1221/Strata` `v0.2.25` (`781d7d5`):**

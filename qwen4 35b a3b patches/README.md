@@ -90,7 +90,21 @@ All tests on 1× Tesla P100 (`1328/715 MHz`), `256K` context (`int8` KV streamin
 
 ---
 
-## Quickstart: One-Command Plug-and-Play Setup
+## Quickstart: Build From Vendored Engine (Recommended)
+
+You can skip cloning `Niko1221/Strata` and applying patches—the full pre-patched source tree (including all live P100 `sm_60` updates) is vendored under [`../engine/qwen4/`](../engine/qwen4/):
+
+```bash
+cmake -S engine/qwen4/engine -B build-q4lite-sm60 \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_ARCHITECTURES=60 \
+  -DSTRATA_EXPERIMENTAL_SM60=ON
+cmake --build build-q4lite-sm60 -j $(nproc)
+```
+
+*(Serve via `engine/qwen4/terminal/serve/server.py` with `PYTHONPATH=engine/qwen4/terminal`.)*
+
+## Quickstart: One-Command Plug-and-Play Setup (Legacy Patch Flow)
 
 ```bash
 git clone https://github.com/zzzprojectpage/P100-Strata-Special-Kernels.git
