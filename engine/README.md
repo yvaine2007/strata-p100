@@ -31,6 +31,8 @@ Serve via `engine/nemochonk/terminal/serve/server.py` with `PYTHONPATH=engine/ne
 
 ### 2. Qwen4 & Qwen3.8 NVFP4-GPTQ (`engine/qwen4/`)
 
+**Single Tesla P100 (`sm_60`, primary target):**
+
 ```bash
 cmake -S engine/qwen4/engine -B build-q4lite-sm60 \
   -DCMAKE_BUILD_TYPE=Release \
@@ -38,6 +40,20 @@ cmake -S engine/qwen4/engine -B build-q4lite-sm60 \
   -DSTRATA_EXPERIMENTAL_SM60=ON
 cmake --build build-q4lite-sm60 -j$(nproc)
 ```
+
+**Multi-GPU (`2+ P100` or `P100 + V100`):**
+
+- For **2+ P100s**, keep `-DCMAKE_CUDA_ARCHITECTURES=60`.
+- For **1× P100 (`sm_60`) + 1× V100 (`sm_70`)**, build a fatbinary targeting both architectures:
+  ```bash
+  cmake -S engine/qwen4/engine -B build-q4lite-sm60-sm70 \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CUDA_ARCHITECTURES="60;70" \
+    -DSTRATA_EXPERIMENTAL_SM60=ON
+  cmake --build build-q4lite-sm60-sm70 -j$(nproc)
+  ```
+- Includes the multi-GPU `--layer-split` + `--draft dflash2` fixes (`df2_deferred` and `--draft auto` `df2.context_async` both route through `df2_win_taps()` instead of stage 0's `ver.tap_dev()`, while single-GPU keeps the direct zero-copy `ver.tap_dev()` path). See [issue #8](https://github.com/zzzprojectpage/P100-Strata-Special-Kernels/issues/8).
+- Note: multi-GPU code paths are community-supported and cannot be hardware-tested on this single-P100 machine; please report any regression with the diagnostic pointers printed by `dflash2.cpp`.
 
 Serve via `engine/qwen4/terminal/serve/server.py` with `PYTHONPATH=engine/qwen4/terminal`.
 
