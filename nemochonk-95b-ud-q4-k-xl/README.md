@@ -29,7 +29,16 @@ Live `llama-swap` `/v1/chat/completions` check: `66.5 tok/s` on a cold 28-token 
 - `[PASS] Q4_P GEMV & Prefill Dequant`: `cos_f32=0.9999999` (`M=1..10`), `cos_f32=0.9999947` (`M=20`)
 - `[PASS] CPU Sparse Col-W2 Parity`: `cos=0.9999920`
 
-## Apply Patch
+## Build From Vendored Engine (Recommended)
+
+Commit `159bb7572218d2929e2542afa9ca34e93aa171c7` was a local commit on `feat/nemochonk-nano-95b` that is not published on `RubenTorney/Strata`. Use the pre-patched, self-contained source tree in [`../engine/nemochonk/`](../engine/nemochonk/) instead:
+
+```bash
+cmake -S engine/nemochonk/engine/src/nemochonk -B build-nemochonk-sm60 -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=60
+cmake --build build-nemochonk-sm60 -j14
+```
+
+## Apply Patch (Legacy Reference)
 ```bash
 git clone https://github.com/RubenTorney/Strata -b feat/nemochonk-nano-95b
 cd Strata

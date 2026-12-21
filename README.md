@@ -6,7 +6,7 @@ Everything here was measured on one machine:
 - **Software:** Ubuntu 24.04, CUDA 12.9.
 - **Serving:** the models are served one at a time through llama-swap.
 
-There are eight setups (Strata setups built on top of [Niko1221/Strata](https://github.com/Niko1221/Strata) — full credit to Niko for the Strata engine and Qwen4 `q4_lite` support, and [RubenTorney/Strata](https://github.com/RubenTorney/Strata) for NemoChonk support):
+There are eight setups (Strata setups built on top of [Niko1221/Strata](https://github.com/Niko1221/Strata) — full credit to Niko for the Strata engine and Qwen4 `q4_lite` support, and [RubenTorney/Strata](https://github.com/RubenTorney/Strata) for NemoChonk support). Self-contained, pre-patched source snapshots for NemoChonk and Qwen are now also vendored under [`engine/`](engine/README.md) so builds no longer depend on upstream commits staying available (Inkling support is dropped from `engine/`, while `inkling2/` is kept as-is).
 
 | Folder | Model | Engine | Speed on this machine |
 | --- | --- | --- | --- |
