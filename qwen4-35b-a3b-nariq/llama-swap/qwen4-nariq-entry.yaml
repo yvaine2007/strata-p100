@@ -1,0 +1,17 @@
+  qwen4-nariq:
+    name: "Qwen4 NariQ: Qwen4-35B-A3B NariQ 100% VRAM (LDG128 Q3_NL_256) + Dec 7 MTP (P100 sm_60)"
+    description: "nari-labs Qwen4-35B-A3B-NariQ-GGUF (no-ple/no-mmproj) on isolated Strata-qwen4-nariq engine with 100% VRAM-resident 40x256 routed experts (GPU load-time transcode from NariQ trellis into 16B-aligned LDG.128 8-level Gaussian Lloyd-Max Q3_NL_256, 11.53 GiB VRAM, Pascal PRMT LUT + XMAD decode, fused Gate+Up FP16 HGEMM prefill), IQ4_NL dense trunk + head (blk.39.attn_output Q8_0 for STRATA_ZERO_ATTN_HEADS=39:9,12), Dec 7 MTP drafter (--spec 6 --spec-min-p 0.70, repetition_penalty=1.05 / penalty_last_n=256), reused BF16 engram (PLE) in RAM, 256K context (int8 K/V streaming), and reused mmproj-F16 CPU vision. 130.4–179.7 tok/s greedy (154.5 avg, 160.1 med), 125.2–187.6 tok/s sampled (156.0 avg, 164.9 med), ~298 tok/s short / 1229–1234 tok/s long prefill (chunk 4096; v12 warp-LUT dequant + 8-stream region-reuse MoE prefill, deferred in-place IQ4_NL head pack, STRATA_DEQUANT_SIDE=1, MTP fused head), reads pictures."
+    cmd: /home/test/.local/bin/strata-launch-qwen4-nariq /mnt/models/strata/run/qwen4-35b-nariq/qwen4-35b-nariq.json ${PORT}
+    env:
+      - "STRATA_ALLOWED_HOSTS=test.local,test"
+      - "STRATA_LAUNCH_MIN_AVAIL_GB=40"
+    capabilities: { context: 262144 }
+    aliases:
+      - "nariq"
+      - "qwen4-nariq"
+      - "qwen4-35b-nariq"
+      - "qwen4-35b-a3b-nariq"
+      - "nariq-2p50"
+    metadata:
+      reasoning: [off, low, high, max]
+    ttl: 0

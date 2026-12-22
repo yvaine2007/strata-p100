@@ -6,7 +6,7 @@ Everything here was measured on one machine:
 - **Software:** Ubuntu 24.04, CUDA 12.9.
 - **Serving:** the models are served one at a time through llama-swap.
 
-There are eight setups (Strata setups built on top of [Niko1221/Strata](https://github.com/Niko1221/Strata) — full credit to Niko for the Strata engine and Qwen4 `q4_lite` support, and [RubenTorney/Strata](https://github.com/RubenTorney/Strata) for NemoChonk support). Self-contained, pre-patched source snapshots for NemoChonk and Qwen are now also vendored under [`engine/`](engine/README.md) so builds no longer depend on upstream commits staying available (Inkling support is dropped from `engine/`, while `inkling2/` is kept as-is).
+There are nine setups (Strata setups built on top of [Niko1221/Strata](https://github.com/Niko1221/Strata) — full credit to Niko for the Strata engine and Qwen4 `q4_lite` support, and [RubenTorney/Strata](https://github.com/RubenTorney/Strata) for NemoChonk support). Self-contained, pre-patched source snapshots for NemoChonk and Qwen are now also vendored under [`engine/`](engine/README.md) so builds no longer depend on upstream commits staying available (Inkling support is dropped from `engine/`, while `inkling2/` is kept as-is).
 
 | Folder | Model | Engine | Speed on this machine |
 | --- | --- | --- | --- |
@@ -15,6 +15,7 @@ There are eight setups (Strata setups built on top of [Niko1221/Strata](https://
 | `qwen4-q6k-and-qwen38-nvfp4/` | **Dec 8–16 Updates: Qwen4-35B-A3B `QUASAR-QAT Q6_K` + Qwen3.8-Flash-Next `NVFP4-GPTQ`** (DFlash2 / Dec 7 MTP + BF16 PLE + CPU vision) | Strata `0.2.25` (`q4_lite` & `flash_next`) + Mapping-B `LDG.128` `Q6_K`, `sm_60` `NVFP4` XMAD, L1D 2-row AVX2 `NVFP4` & `Q6_K`/`Q4_K`/`Q5_1`, `G=12` `HFMA2` decode attn, `LR=320` `HFMA2` `HC_Q8`, `Q8_0` `HFMA2` GEMV, `STRATA_MTP_PENALTY`, `STRATA_ZERO_ATTN_HEADS` | **Qwen4 `Q6_K`: 121.6 tok/s greedy avg (130.7 med, 139.6 max) / 116.4 tok/s sampled avg**, **1,075–1,179 tok/s pp**; **Qwen3.8 `NVFP4-GPTQ`: 55.6 tok/s avg (58.9 med, 66.6 max)**, **450–534 tok/s pp** |
 | `qwen38-strata-0.2.11-dec11/` | **Dec 8–11 Updates: Qwen3.8-Flash-Next on Strata 0.2.11** | Strata `0.2.11` + `STRATA_Q6_INPLACE=1` (`539 GB/s` `Q6_K` `LDG.128`), `LR=320` `HFMA2` `HC_Q8`, `STRATA_DF2_SPEC_PROB=1` + Viterbi + penalties, `STRATA_L2_PF=1` | Incremental `-p1` & full patches over `looped-qwen38-iq3s/` / pristine `0.2.11` |
 | `qwen4 35b a3b patches/` | **Qwen4-35B-A3B `UD-Q4_K_XL`, `UD-Q6_K_XL`, & `Q8_0`** (Unsloth + Engram in RAM + Dec 7 Unsloth MTP `IQ4_NL` or RadixArk DFlash2 + CPU vision) | Strata `0.2.25` (`q4_lite`) + custom `sm_60` XMAD/HFMA2, `Q8_0` in-place, `HFMA2` FlashDecoding int8 attn, & AVX2 `Q6_K`/`Q8_0` kernels | **Q4/Q6: 108–109 tok/s avg**, **Q8 + Dec 7 MTP: ~103–119 tok/s short/code & ~95–96 tok/s sustained at 64K–128K ctx**, **1,125–1,186 tok/s long prompt** (256K ctx) |
+| `qwen4-35b-a3b-nariq/` | **Qwen4-35B-A3B NariQ trellis** (nari-labs `2p50-vram-p1-no-ple`, 100% VRAM experts + `IQ4_NL` dense + Dec 7 MTP + BF16 engram in RAM + CPU vision) | Strata `qwen4-p100` (`c84775f`) + all-VRAM `LDG.128` `Q3_NL_256` MoE engine (PRMT/XMAD verify, warp-LUT FP16 dequant + 8-stream HGEMM prefill, region-tail workspace), deferred IQ4_NL head packing, `--prefill 4096` | **130.4–179.7 tok/s greedy (154.5 avg) / 125.2–187.6 sampled (156.0 avg)**, **1229–1234 tok/s long prefill** (256K ctx) |
 | `inkling2/` | Inkling-2-Mini, ISTA-DASLab GSQ-RCO IQ3_S (+ DFlash 2) | PolyStrata fork + P100 kernels & FP16 prefill | 55–80 tok/s decode, 378–532 tok/s prompt reading (5.6K–90K) |
 | `smart-iq3s/` | Swift 1.5 Qwen3.8-Flash-Next IQ3_S_G8 (UkisAI GSQ-RCO) & UD-Q5_K_XL | Strata 0.2.11 + sm_60 kernels | ~46–80 tok/s decode (62.3 median across tasks with DFlash 2), ~660 tok/s prompt |
 | `looped-qwen38-iq3s/` | **Looped-Qwen3.8-Flash-Next (`T=2`)** IQ3_S (ISTA-DASLab GSQ-RCO + `alesha-pro` 268 MB adapter + DFlash 2) | Strata 0.2.11 + custom `sm_60` FP16 loop kernels | 33.2–51.5 tok/s decode (40.8 median / 41.6 avg), ~410–414 tok/s prompt (10K–18K) |
@@ -57,7 +58,15 @@ Plug-and-play Tesla P100 (`sm_60`) bundle for **[unsloth/Qwen4-35B-A3B-GGUF](htt
 - **`profiles/expert-profile-qwen4-40x256.bin`**: pre-trained 40×256 expert routing profile (82 KB).
 - **`run/qwen4-35b-q4kxl.json`**, **`run/qwen4-35b-q6kxl.json`**, **`run/qwen4-35b-q8_0.json`**, **`bin/`**, **`llama-swap/qwen4-entry.yaml`**, **`opencode/qwen4-opencode-snippet.json`**, **`tools/`**, and **`REPORT.md`**: tuned P100 configs (`q8_0.json` pre-configured for Dec 7 Unsloth MTP `rt-iq4nl`, `STRATA_ATTN_SM60_HFMA2=1`, `STRATA_SELECT_LONG_AT=0`, `STRATA_Q8_INPLACE=1`, `STRATA_GR_Q8_SM60=12`, and `--vram-reserve-mib 256` for 0 graph recaptures through 128K–256K ctx).
 
+## `qwen4-35b-a3b-nariq/` - Qwen4-35B-A3B NariQ (100% VRAM experts) on Tesla P100 (`sm_60`)
+
+Plug-and-play Tesla P100 (`sm_60`) bundle for **[nari-labs/Qwen4-35B-A3B-NariQ-GGUF](https://huggingface.co/nari-labs/Qwen4-35B-A3B-NariQ-GGUF)** (`2p50-vram-p1-no-ple`): all 40×256 routed experts transcoded at load into VRAM-resident `LDG.128` `Q3_NL_256` (11.48 GiB, zero expert paging), `IQ4_NL` dense trunk/head, Dec-7 MTP (`--spec 6`), BF16 n-gram engram in RAM, CPU vision, 256K context:
+
+- **`patches/strata-qwen4-nariq-p100-full.patch`**: complete `-p1` patch on `Niko1221/Strata` `qwen4-p100` `c84775f` (61 files, verified to apply clean), including the NariQ MoE engine (`nariq_moe.cu/.hpp`), warp-shared FP16 LUT prefill dequant, 8-stream region-reuse prefill, deferred in-place IQ4_NL head packing, and the v12 VRAM reclaim enabling `--prefill 4096`. Vendored snapshot: [`engine/qwen4-nariq/`](engine/qwen4-nariq/).
+- **`src/`** (flat copies of all patched files), **`run/qwen4-35b-nariq.json`**, **`bin/`** (launch + drop-cache), **`llama-swap/qwen4-nariq-entry.yaml`**, **`tools/`** (dense extractors, parity test, bench harness), **`build-flags.txt`**, **`REPORT.md`**, and **`README.md`** (full model-file list with sources/hashes + derived-pack generation steps).
+
 ## `inkling2/` - Inkling-2-Mini IQ3_S on the P100
+
 
 Updated from the earlier UD-Q8_K_XL setup to **ISTA-DASLab GSQ-RCO IQ3_S** with **DFlash 2** speculative decoding, **FP16 split-K prefill (`cublasHgemmStridedBatched`)**, and **long-context `q8_0` decode attention (`inkling_attend_fd_q8_kernel`)**.
 

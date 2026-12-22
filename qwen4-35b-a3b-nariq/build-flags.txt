@@ -1,0 +1,31 @@
+# Strata Qwen4-NariQ build flags for Tesla P100 (sm_60, CUDA 12.9 — CUDA 13+ dropped sm_60)
+# Exact flags this snapshot was built with (build-nariq-sm60/CMakeCache.txt). Replace the
+# CUDA path if nvcc is not on PATH.
+
+# 1) Main engine (vendored tree in ../engine/qwen4-nariq/, or an upstream checkout + patches/strata-qwen4-nariq-p100-full.patch)
+cmake -S engine -B build-nariq-sm60 -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_ARCHITECTURES=60 \
+  -DSTRATA_ENABLE_CUDA=ON \
+  -DSTRATA_EXPERIMENTAL_SM60=ON \
+  -DSTRATA_GEOMETRY=q4_lite \
+  -DSTRATA_NATIVE_EXPERTS=ON \
+  -DSTRATA_OWN_CPU_QUANT=ON \
+  -DSTRATA_Q6K_EXPERTS=ON \
+  -DSTRATA_BUILD_TESTS=OFF
+ninja -C build-nariq-sm60 strata -j $(nproc)
+# (Makefiles work too: drop "-G Ninja" and use "cmake --build build-nariq-sm60 -j$(nproc) --target strata".
+#  STRATA_ENABLE_HIP/SYCL, STRATA_BUILD_HY4*/INKLING*/LING32/SPLIT all OFF, as in the reference build.)
+
+# 2) Python environment for terminal/serve/server.py + the pack tools (needs numpy)
+#    ./setup.sh in the engine root creates terminal/.venv (or .venv); or by hand:
+#    python3 -m venv terminal/.venv && terminal/.venv/bin/pip install -r terminal/requirements.txt
+
+# 3) CPU vision encoder (optional; only for image inputs — the model itself needs no vision binary)
+cmake -S engine/qwen4-nariq/terminal/tools/vision -B build-vision -DCMAKE_BUILD_TYPE=Release
+cmake --build build-vision -j $(nproc) --target strata-vision
+# Point run/qwen4-35b-nariq.json "vision.exe" at the resulting binary.
+
+# 4) Derived-file extractors in tools/ (standalone, no Strata libs):
+#    nvcc -O3 -arch=sm_60 -Wno-deprecated-gpu-targets -o nariq_extract_dense tools/nariq_extract_dense.cu
+#    nvcc -O3 -arch=sm_60 -Wno-deprecated-gpu-targets -o nariq_extract_dense_iq4nl tools/nariq_extract_dense_iq4nl.cu

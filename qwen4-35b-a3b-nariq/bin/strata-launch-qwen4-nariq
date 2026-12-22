@@ -1,0 +1,34 @@
+#!/bin/sh
+# strata-launch-qwen4-nariq <config.json> <port>: Qwen4-35B-A3B NariQ (all-VRAM experts, P100 sm_60) for llama-swap.
+# Engine dir: $STRATA_QWEN4_NARIQ_DIR, else the vendored engine/qwen4-nariq next to this repo, else the live tree.
+if [ -n "$STRATA_QWEN4_NARIQ_DIR" ]; then
+  ENGINE_DIR="$STRATA_QWEN4_NARIQ_DIR"
+else
+  SELF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+  if [ -d "$SELF_DIR/../../engine/qwen4-nariq/terminal" ]; then
+    ENGINE_DIR="$SELF_DIR/../../engine/qwen4-nariq"
+  else
+    ENGINE_DIR="/mnt/models/strata/Strata-qwen4-nariq"
+  fi
+fi
+# Wait (up to 90 s) until the Tesla P100 has released the previous model.
+i=0
+while [ $i -lt 90 ]; do
+  used=$(nvidia-smi --id="${STRATA_P100_BUS_ID:-00000000:03:00.0}" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null)
+  [ -n "$used" ] && [ "$used" -lt 1500 ] && break
+  sleep 1; i=$((i+1))
+done
+# Wait (up to 90 s) until the previous model has released its page-locked RAM.
+i=0
+while [ $i -lt 90 ]; do
+  avail=$(awk '/^MemAvailable:/{print int($2/1048576)}' /proc/meminfo)
+  [ "$avail" -ge "${STRATA_LAUNCH_MIN_AVAIL_GB:-58}" ] && break
+  sleep 1; i=$((i+1))
+done
+"$HOME/.local/bin/strata-drop-cache"
+cd "$ENGINE_DIR" || exit 1
+export PYTHONPATH="$ENGINE_DIR/terminal"
+if [ -x "$ENGINE_DIR/terminal/.venv/bin/python" ]; then PY="$ENGINE_DIR/terminal/.venv/bin/python";
+elif [ -x "$ENGINE_DIR/.venv/bin/python" ]; then PY="$ENGINE_DIR/.venv/bin/python";
+else PY=python3; fi
+exec "$PY" terminal/serve/server.py --engine strata --config "$1" --port "$2"

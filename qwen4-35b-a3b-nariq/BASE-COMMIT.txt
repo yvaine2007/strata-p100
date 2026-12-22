@@ -1,0 +1,15 @@
+Upstream repository: https://github.com/Niko1221/Strata (Strata engine)
+Branch:              qwen4-p100 (local P100 fork of Strata 0.2.25, q4_lite geometry)
+Base commit:         c84775f ("Qwen4 DFlash2 port + Pascal sm_60 HFMA2/XMAD + AVX2 Q6_K optimizations")
+Full patch:          patches/strata-qwen4-nariq-p100-full.patch (apply with -p1 onto c84775f; verified to apply clean and reproduce the vendored tree)
+Vendored engine:     ../engine/qwen4-nariq/ (self-contained snapshot: c84775f + this patch, i.e. the exact tree that produced the v12 numbers)
+
+Delta over c84775f in one line: adds the 100% all-VRAM NariQ routed-MoE engine (load-time trellis ->
+LDG.128 Q3_NL_256 transcode, PRMT/XMAD verify kernels, 8-stream FP16-HGEMM prefill with warp-LUT
+dequant), IQ4_NL in-place packed dense/head GEMV with deferred head packing, HFMA2 BF16 prefill
+GEMMs + QSA attention, --spec 6 MTP tuning stack, and the v12 VRAM reclaim (region-tail prefill
+workspace, aliased HC scratch, halved GEMM scratch, --prefill 4096).
+
+Model credit: nari-labs/Qwen4-35B-A3B-NariQ-GGUF (routed trellis experts), ISTA-DASLab n-gram BF16
+engram table, Unsloth Dec-7 MTP sidecar. Engine credit: Niko1221/Strata.
+See REPORT.md for the full change list and CHANGED-FILES.txt for every patched file.
