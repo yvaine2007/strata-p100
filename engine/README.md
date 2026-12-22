@@ -2,7 +2,7 @@
 
 Complete, pre-patched source snapshots from the machine that produced these benchmarks, included here so every NemoChonk and Qwen setup stays buildable even if upstream commits, branches, or repositories change or disappear.
 
-- **Included:** `nemochonk/`, `qwen4/`, and `qwen38-0.2.11/` (with P100 `sm_60` kernels, `terminal/` or `serve/` Python servers, and `tools/`).
+- **Included:** `nemochonk/`, `qwen4/`, `qwen4-nariq/`, and `qwen38-0.2.11/` (with P100 `sm_60` kernels, `terminal/` or `serve/` Python servers, and `tools/`).
 - **Not included here:** `inkling2/` (dropped from the vendored `engine/` snapshots; the existing `inkling2/` folder at the repo root is left untouched).
 - **Excluded to keep the repo clean:** `.git/`, build directories (`build-*`), `.venv/`, `__pycache__/`, `*.bak*`, `*.log`, compiled objects/libraries, docs media, and `llama.cpp` vocab/doc/build artifacts.
 
@@ -12,6 +12,7 @@ Complete, pre-patched source snapshots from the machine that produced these benc
 | --- | --- | --- |
 | `nemochonk/` | `nemochonk-95b-ud-q4-k-xl/`, `nemochonk-95b-ud-q8-k-xl/` | `RubenTorney/Strata` `feat/nemochonk-nano-95b` (`159bb75`, plus live P100 `sm_60` changes) |
 | `qwen4/` | `qwen4 35b a3b patches/`, `qwen4-q6k-and-qwen38-nvfp4/` | `Niko1221/Strata` `qwen4-p100` (`c84775f`, plus live P100 `sm_60` changes) |
+| `qwen4-nariq/` | `qwen4-35b-a3b-nariq/` | `Niko1221/Strata` `qwen4-p100` (`c84775f` + the full NariQ P100 patch set, incl. the all-VRAM `Q3_NL_256` MoE engine and v12 prefill/VRAM work) |
 | `qwen38-0.2.11/` | `smart-iq3s/`, `looped-qwen38-iq3s/`, `qwen38-strata-0.2.11-dec11/` | Strata `0.2.11` with live P100 `sm_60` and loop-adapter changes |
 
 ## Build Commands (Tesla P100, `sm_60`)
@@ -70,6 +71,19 @@ cmake --build build-sm60 -j$(nproc)
 For **1× P100 + 1× V100**, pass `-DCMAKE_CUDA_ARCHITECTURES="60;70"`. Both `df2_deferred` and `--draft auto` `df2.context_async` are fixed to route through `df2_win_taps()` on `--layer-split`.
 
 Serve via `engine/qwen38-0.2.11/serve/server.py`.
+
+### 4. Qwen4-35B-A3B NariQ, all-VRAM experts (`engine/qwen4-nariq/`)
+
+```bash
+cmake -S engine/qwen4-nariq/engine -B build-nariq-sm60 \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_ARCHITECTURES=60 \
+  -DSTRATA_EXPERIMENTAL_SM60=ON \
+  -DSTRATA_GEOMETRY=q4_lite
+cmake --build build-nariq-sm60 -j$(nproc) --target strata
+```
+
+Serve via `engine/qwen4-nariq/terminal/serve/server.py` with `PYTHONPATH=engine/qwen4-nariq/terminal` (see `../qwen4-35b-a3b-nariq/README.md` for the model files, derived-pack generation, and the tuned run config). Single P100 16GB only: all 40×256 routed experts must fit in VRAM (11.48 GiB), leaving ~146 MiB free — do not raise `--prefill` past 4096.
 
 ## Attribution
 
