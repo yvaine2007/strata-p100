@@ -1,5 +1,27 @@
 # Strata / PolyStrata on one Tesla P100: settings, kernels and patches
 
+## 我的测试环境(Docker 镜像,实测参考)
+
+- **GPU:** Tesla P100 16 GB(sm_60,无 dp4a / tensor core)
+- **CPU / 内存:** i5-13500H(12 核 / 16 线程,AVX2,无 AVX512)+ 32 GB DDR4
+- **软件:** Ubuntu 宿主机 + Docker / nvidia-container-toolkit;镜像内 CUDA 12.9 / Ubuntu 24.04
+- **服务:** `ghcr.io/yvaine2007/strata-p100` 镜像,llama-swap 单模型热切换(用法见 `docker/README-Docker.md`)
+
+## 我的实测(待填)
+
+跑完后把数据填进下表,并记录所用 run JSON 的关键配置(量化、上下文长度、`--ple-io`、
+`--nolayer-cpu-mmap`、数据目录结构等),供同样机型/内存配置的人参考:
+
+| 模型 | 量化 | 显存占用 | 加载时间 | 生成速度 | 所用 run JSON / 改动 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 待填 | | | | | | |
+
+## 上游原作者的环境与数据(历史参考)
+
+> 以下配置与速度来自上游原作者的机器(**Xeon E5-2697 v3 + 125 GiB 内存**)。32 GB
+> 宿主机上大部分条目跑不动——可行性对照见 `docker/README-Docker.md` 的「32 GB 内存
+> 宿主机的可行性」。
+
 Everything here was measured on one machine:
 - **GPU:** Tesla P100-PCIE-16GB (GP100, sm_60: no dp4a, no tensor cores). A GTX 750 Ti in the same box is display only.
 - **CPU and RAM:** Xeon E5-2697 v3 (14 cores), 125 GiB RAM.

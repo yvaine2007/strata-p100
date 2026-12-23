@@ -1,7 +1,8 @@
 # P100 Strata Docker 镜像说明
 
 Tesla P100(sm_60)专用:把仓库里 4 个 Strata 引擎全部编译成 CUDA 12.9 / sm_60 二进制,
-用 llama-swap 在 8080 端口做单模型热切换(16 GB 显存一次只装一个模型)。
+用 llama-swap 在 8080 端口做单模型热切换(16 GB 显存一次只装一个模型);实测数据与
+所用模型 JSON 配置记录在根目录 README 的「我的实测」。
 
 ## 架构
 
@@ -11,7 +12,7 @@ Tesla P100(sm_60)专用:把仓库里 4 个 Strata 引擎全部编译成 CUDA 12.
 | 运行阶段 | `nvidia/cuda:12.9.1-runtime-ubuntu24.04` + python3,运行 llama-swap |
 | 引擎 | `nemochonk`(strata-nemochonk)、`qwen4`(build-q4lite-sm60)、`qwen38-0.2.11`(build-sm60)、`qwen4-nariq`(build-nariq-sm60) |
 | 为什么是 CUDA 12.x | CUDA 13 移除了 Pascal(sm_60)支持;P100 驱动最高支持到 R580 分支 |
-| 可移植性 | Strata 系引擎用 `STRATA_PORTABLE=ON`(AVX2 基线),在 Xeon E5-2697 v3 这类无 AVX512 的机器上也能跑;也方便在任意 CI runner 上构建 |
+| 可移植性 | Strata 系引擎用 `STRATA_PORTABLE=ON`(AVX2 基线),在 i5-13500H 这类无 AVX512 的机器上也能跑;也方便在任意 CI runner 上构建 |
 
 镜像内布局(与仓库路径的对应关系由 `docker/path-rules/*.sed` 在启动时改写):
 
@@ -31,7 +32,7 @@ Tesla P100(sm_60)专用:把仓库里 4 个 Strata 引擎全部编译成 CUDA 12.
 2. [nvidia-container-toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html):
    `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`;
 3. Docker ≥ 20.10(带 buildx)+ compose v2;
-4. 内存:建议 ≥ 48 GB 可用(nariq 加载时锁定约 40 GB engram;阈值可用 `STRATA_LAUNCH_MIN_AVAIL_GB` 调整);
+4. 内存:跑 `qwen4-nariq` 需 ≥ 48 GB 可用(加载时锁定约 40 GB engram);32 GB 宿主机见下文「32 GB 内存宿主机的可行性」;阈值可用 `STRATA_LAUNCH_MIN_AVAIL_GB` 调整;
 5. 磁盘:镜像约 5-6 GB;每套模型数据约 15-70 GB(见各 bundle README)。
 
 ## 快速开始
@@ -136,7 +137,7 @@ flags 与 q4-lite 不同;如需要请在 Dockerfile 里追加该构建并在 `do
 表锁进 RAM(qwen4 共享 Q8_0 engram = 21.76 GB;IQ3_S 的 PLE 同理)。引擎解析器只认
 `direct|mmap|ram`(bundle README 里写的 "--ple-io ssd" 即 `direct`,见 generate.cpp 的参数校验)。
 `direct` = 无缓冲 SSD 读(引擎默认行为,表从不进 RAM,自带 ~90 MB 行缓存 + 256 并发读);
-`mmap` = 页缓存承载。内存升到 64+ GB 后可在 `.env` 里设 `STRATA_PLE_IO=ram` 回到 benchmark 成绩。
+`mmap` = 页缓存承载。内存 64+ GB 的机器可在 `.env` 里设 `STRATA_PLE_IO=ram` 让表常驻 RAM(更快,但占内存)。
 
 | 条目 | 32 GB + direct | 说明(bundle README 标称需求) |
 |---|---|---|
