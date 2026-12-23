@@ -71,7 +71,7 @@ docker tag ghcr.io/<owner>/strata-p100:latest strata-p100:local
 ├── packs/                    # smart-iq3s/looped 的 tokenizer 等(run JSON 直接引用挂载根)
 ├── models/                   # smart-iq3s/looped 的 GGUF 分片
 ├── swift-g8/                 # smart-iq3s 原始布局(如 README 另有说明)
-└── nemochonk-nano-95b/       # nemochonk
+└── nemochonk-nano-95b/       # nemochonk(看图需 mmproj-F16.gguf,见 FAQ 4)
 ```
 
 ⚠️ **smart-iq3s / ista-looped 需要 `expert-profile.bin`**:run JSON 原来引用宿主
@@ -123,8 +123,8 @@ curl http://localhost:8080/v1/chat/completions \
 | `qwen4-q6-k` | qwen4 | Q6_K pack(qwen4-q6k bundle) | `qwen4-q6k-and-qwen38-nvfp4/README.md` |
 | `smart-iq3s` | qwen38-0.2.11 | Swift 1.5 IQ3_S,int8 KV-resident 32768 | `smart-iq3s/README.md` |
 | `ista-looped` | qwen38-0.2.11 | ISTA IQ3_S looped | `looped-qwen38-iq3s/README.md` |
-| `nemochonk-q4` | nemochonk | NemoChonk Nano 95B UD-Q4_K_XL,256K 弹性上下文(仅文本) | `nemochonk-95b-ud-q4-k-xl/README.md` |
-| `nemochonk-q8` | nemochonk | 同上 UD-Q8_K_XL(仅文本) | `nemochonk-95b-ud-q8-k-xl/README.md` |
+| `nemochonk-q4` | nemochonk | NemoChonk Nano 95B UD-Q4_K_XL,256K 弹性上下文(图像输入见 FAQ 4) | `nemochonk-95b-ud-q4-k-xl/README.md` |
+| `nemochonk-q8` | nemochonk | 同上 UD-Q8_K_XL(图像输入见 FAQ 4) | `nemochonk-95b-ud-q8-k-xl/README.md` |
 
 未纳入默认配置的:`qwen38-nvfp4-gptq`(需要 qwen4 引擎的 `build-flashnext-sm60` 变体构建,
 flags 与 q4-lite 不同;如需要请在 Dockerfile 里追加该构建并在 `docker/llama-swap-config.yaml` 加条目)。
@@ -185,7 +185,7 @@ run JSON 里写的是宿主路径,容器启动时 `docker/launch-engine.sh` 用
 1. **容器内 `nvidia-smi` 失败** → 安装 nvidia-container-toolkit 并配置 docker runtime;
 2. **卸载模型后显存仍显示占用(如 146 MiB)** → P100/驱动正常现象;启动等待阈值为 1500 MiB(`STRATA_GPU_FREE_MIB`);
 3. **引擎因内存不足启动失败** → 提高 `STRATA_LAUNCH_MIN_AVAIL_GB` 或加长等待(`STRATA_RAM_WAIT_MAX_S`);nariq 需要约 40 GB 空闲;
-4. **nemochonk 的 vision(strata-vision-pixtral)** → 镜像未编译(依赖未 vendor 的 llama.cpp-nemochonk 树),nemochonk 条目仅文本;qwen4/nariq 的 `strata-vision` 已编译;
+4. **nemochonk 看图** → 镜像已编译 nemochonk 树自带的 CPU 视觉编码器(`strata-vision`,AVX2;路径规则把 run JSON 里的 `strata-vision-pixtral` 自动改写到镜像内);另需下载 `mmproj-F16.gguf`(3.3 GB,[HF 仓库](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF)根目录)放到 `<数据>/nemochonk-nano-95b/mmproj-F16.gguf`(run JSON 已写死该路径);qwen4/nariq/smart/looped 的 `strata-vision` 同样已编译;
 5. **第一次请求很慢** → 模型加载中(健康检查超时 900 s),`sendLoadingState: true` 会让前端显示加载状态;
 6. **开机预加载某个模型** → 编辑 `docker/llama-swap-config.yaml` 的 `hooks.on_startup.preload`(可挂载覆盖)。
 

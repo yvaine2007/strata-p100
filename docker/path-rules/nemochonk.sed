@@ -10,9 +10,9 @@ s#/home/test/cuda-12\.9#/usr/local/cuda-12.9#g
 # Engine logs
 s#/mnt/models/strata/run#/var/log/strata#g
 
-# NOTE: the nemochonk run configs reference strata-vision-pixtral from a
-# separate llama.cpp-nemochonk/build-cpu tree that is NOT vendored in engine/
-# and NOT built in this image. The nemochonk bundles run text-only here;
-# build that binary yourself and add a rule if you need vision.
+# Vision encoder: the run configs point strata-vision-pixtral at a separate
+# llama.cpp-nemochonk tree; this image builds the equivalent CPU encoder from
+# the vendored engine tree (terminal/tools/vision -> build-vision/bin/).
+s#/mnt/models/strata/llama\.cpp-nemochonk/build-cpu/bin/strata-vision-pixtral#/opt/strata/src/engine/nemochonk/build-vision/bin/strata-vision#g
 
 # /mnt/models/strata-data/... is left untouched: it is your data mount.

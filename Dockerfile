@@ -141,6 +141,13 @@ RUN cmake -S src/engine/qwen4/terminal/tools/vision \
       -DCMAKE_BUILD_TYPE=Release \
  && cmake --build src/engine/qwen4/build-vision --target strata-vision -j "$(nproc)"
 
+# --- nemochonk CPU vision encoder (Pixtral mmproj support; the nemochonk tree
+#     vendors the same tool, built separately so nemochonk entries can do vision) ---
+RUN cmake -S src/engine/nemochonk/terminal/tools/vision \
+      -B src/engine/nemochonk/build-vision -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+ && cmake --build src/engine/nemochonk/build-vision --target strata-vision -j "$(nproc)"
+
 # --- llama-swap (release tarball keeps the binary at the archive root) ---
 RUN curl -fsSL -o /tmp/llama-swap.tar.gz \
       "https://github.com/mostlygeek/llama-swap/releases/download/v${LLAMA_SWAP_VERSION}/llama-swap_${LLAMA_SWAP_VERSION}_linux_amd64.tar.gz" \
