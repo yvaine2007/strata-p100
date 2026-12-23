@@ -39,7 +39,7 @@ jobs:
 
       - name: Compute image name (GHCR requires lowercase)
         id: meta
-        run: echo "image=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/p100-strata-kernels" >> "$GITHUB_OUTPUT"
+        run: echo "image=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/strata-p100" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -62,9 +62,7 @@ jobs:
           file: Dockerfile
           platforms: linux/amd64
           push: "${{ github.event_name == 'push' }}"
-          tags: |
-            ${{ steps.meta.outputs.image }}:latest
-            ${{ steps.meta.outputs.image }}:sha-${{ github.sha }}
+          tags: ${{ steps.meta.outputs.image }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |

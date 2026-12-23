@@ -41,16 +41,16 @@ Tesla P100(sm_60)专用:把仓库里 4 个 Strata 引擎全部编译成 CUDA 12.
 本地构建(首次约 2-4 小时,4 个 CUDA 引擎串行编译):
 
 ```powershell
-docker build -t p100-strata-kernels .
+docker build -t strata-p100 .
 ```
 
 或推送到 GitHub 后由 Actions 自动构建(见下文「GitHub Actions」),然后:
 
 ```bash
-# <owner> = GitHub 用户名(本仓库为 yvaine2007)
-docker pull ghcr.io/<owner>/p100-strata-kernels:latest
+# <owner> = GitHub 用户名(本仓库为 yvaine2007);分享固定版本时用 :v1.0.0 代替 :latest
+docker pull ghcr.io/<owner>/strata-p100:latest
 # 下面的 docker run 与 docker compose 都用这个本地标签:
-docker tag ghcr.io/<owner>/p100-strata-kernels:latest p100-strata-kernels:local
+docker tag ghcr.io/<owner>/strata-p100:latest strata-p100:local
 ```
 
 > 若 pull 返回 denied/unauthorized:执行 `docker login ghcr.io`(用户名 + 带
@@ -88,7 +88,7 @@ docker run -d --name strata-p100 --gpus all \
   -p 8080:8080 \
   -v /path/to/strata-data:/mnt/models/strata-data \
   -e STRATA_KEY=*** \
-  p100-strata-kernels:local
+  strata-p100:local
 ```
 
 或用 compose(先编辑 `docker/docker-compose.yml` 里的数据目录路径):
@@ -172,11 +172,11 @@ run JSON 里写的是宿主路径,容器启动时 `docker/launch-engine.sh` 用
 -v ./my-path-rules:/opt/strata/docker/path-rules
 ```
 
-## GitHub Actions(`.github/workflows/build-image.yml`)
+## GitHub Actions(`.github/workflows/`)
 
-- 触发:push 到 `main`/`master` 且改动涉及 `engine/**`、`docker/**`、run JSON、Dockerfile;也可手动 `workflow_dispatch`(只构建不推送,用于验证);
-- 产物:`ghcr.io/<owner>/p100-strata-kernels:latest` + `:sha-<commit>`(GHCR 要求 owner 小写,workflow 已自动处理);
-- 首次构建约 2-4 小时(4 核 runner);之后只要 `engine/` 不变,GHA 层缓存命中,几分钟完成;
+- `build-image.yml`(主镜像):触发为 push 到 `main`/`master` 且改动涉及 `engine/**`、`docker/**`、run JSON、Dockerfile;也可手动 `workflow_dispatch`(只构建不推送,用于验证);产物 `ghcr.io/<owner>/strata-p100:latest`(GHCR 要求 owner 小写,workflow 已自动处理);
+- `release.yml`(版本标签):push 一个 `v*` 标签即构建该标签的提交并推送同名镜像标签,如 `git tag v1.0.0 && git push origin v1.0.0` → `ghcr.io/<owner>/strata-p100:v1.0.0`;分享时给别人版本标签地址(不可变),`:latest` 始终指向 main 最新构建;
+- 首次构建约 2-4 小时(4 核 runner);之后只要 `engine/` 不变,GHA 层缓存命中,几分钟完成(两个 workflow 共享缓存,main 构建完成后马上打标签也很快);
 - 同分支新 push 会取消仍在跑的旧构建(`cancel-in-progress`)。
 
 ## 常见问题
@@ -192,7 +192,7 @@ run JSON 里写的是宿主路径,容器启动时 `docker/launch-engine.sh` 用
 
 ```bash
 # 换 CUDA / llama-swap 版本
-docker build --build-arg CUDA_VERSION=12.9.0 --build-arg LLAMA_SWAP_VERSION=286 -t p100-strata-kernels .
+docker build --build-arg CUDA_VERSION=12.9.0 --build-arg LLAMA_SWAP_VERSION=286 -t strata-p100 .
 
 # 只编译部分引擎:在 Dockerfile 里注释掉对应的 RUN 块,
 # 并删除 docker/llama-swap-config.yaml 里对应条目。

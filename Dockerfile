@@ -15,9 +15,9 @@
 #
 # Model weights are NOT in the image: mount your data at /mnt/models/strata-data.
 #
-# Build:    docker build -t p100-strata-kernels .
+# Build:    docker build -t strata-p100 .
 # Run:      docker run --gpus all -p 8080:8080 -v <data>:/mnt/models/strata-data \
-#             -e STRATA_KEY=*** p100-strata-kernels
+#             -e STRATA_KEY=*** strata-p100
 # See docker/README-Docker.md for details.
 
 ARG CUDA_VERSION=12.9.1

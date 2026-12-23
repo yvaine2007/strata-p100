@@ -10,7 +10,7 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
-    image: p100-strata-kernels:local
+    image: strata-p100:local
     container_name: strata-p100
     restart: unless-stopped
     ports:
