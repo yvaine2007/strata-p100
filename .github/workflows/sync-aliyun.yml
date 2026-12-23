@@ -92,7 +92,9 @@ jobs:
           SRC="${SRC_IMAGE}:${{ steps.tag.outputs.tag }}"
           DST="${DST_REGISTRY}/${DST_NAMESPACE}/strata-p100:${{ steps.tag.outputs.tag }}"
           echo "pulling $SRC"
-          docker pull "$SRC"
+          # --platform: pull only the platform manifest, skipping any OCI
+          # attestation manifests (Aliyun ACR personal rejects them).
+          docker pull --platform linux/amd64 "$SRC"
           docker tag "$SRC" "$DST"
           echo "pushing $DST"
           docker push "$DST"

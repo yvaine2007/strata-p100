@@ -51,6 +51,9 @@ jobs:
           file: Dockerfile
           platforms: linux/amd64
           push: true
+          # Aliyun ACR (personal) rejects OCI attestation manifests
+          # (application/vnd.oci.empty.v1+json); sync-aliyun.yml mirrors to it.
+          provenance: false
           tags: ${{ steps.meta.outputs.image }}:${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
