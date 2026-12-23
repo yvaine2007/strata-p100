@@ -1,0 +1,104 @@
+name: Sync image to Aliyun ACR
+
+# Mirrors ghcr.io/<owner>/strata-p100 to your Alibaba Cloud Container Registry
+# (ACR) so pulls from mainland China are fast.
+#
+# One-time setup:
+#   1. Aliyun console -> Container Registry (personal edition, free):
+#      - create a NAMESPACE (命名空间), e.g. yvaine2007;
+#      - 访问凭证 -> 设置固定密码 (that page also shows the login USERNAME);
+#      - optionally create the repo strata-p100 under the namespace (a push
+#        usually auto-creates it), and set it PUBLIC if you want login-free pulls.
+#   2. This repo -> Settings -> Secrets and variables -> Actions -> add secrets:
+#        ALIYUN_REGISTRY    e.g. registry.cn-hangzhou.aliyuncs.com (your region)
+#        ALIYUN_NAMESPACE   e.g. yvaine2007
+#        ALIYUN_USERNAME    the username from the 访问凭证 page
+#        ALIYUN_PASSWORD    the fixed password you set
+#   3. Actions -> "Sync image to Aliyun ACR" -> Run workflow (tag=latest) once,
+#      to mirror the current image.
+#
+# Afterwards :latest is mirrored automatically after every successful main-branch
+# image build (workflow_run trigger). For version tags (v1.0.1 etc.), run this
+# workflow manually with the tag as input. If the secrets are not configured the
+# job skips itself quietly.
+
+on:
+  workflow_run:
+    workflows: ["Build P100 Strata Docker image"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "GHCR tag to mirror (e.g. latest or v1.0.1)"
+        default: "latest"
+        required: true
+
+concurrency:
+  group: sync-aliyun
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  sync:
+    name: Mirror GHCR -> Aliyun ACR
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    env:
+      SRC_IMAGE: ghcr.io/${{ github.repository_owner }}/strata-p100
+      DST_REGISTRY: ${{ secrets.ALIYUN_REGISTRY }}
+      DST_NAMESPACE: ${{ secrets.ALIYUN_NAMESPACE }}
+      DST_USERNAME: ${{ secrets.ALIYUN_USERNAME }}
+      DST_PASSWORD: ${{ secrets.ALIYUN_PASSWORD }}
+    steps:
+      - name: Check whether Aliyun ACR is configured
+        id: cfg
+        run: |
+          if [ -n "$DST_REGISTRY" ] && [ -n "$DST_NAMESPACE" ] && [ -n "$DST_USERNAME" ] && [ -n "$DST_PASSWORD" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::ALIYUN_* secrets not set - nothing to mirror. See the workflow header for setup."
+          fi
+
+      - name: Resolve tag
+        id: tag
+        if: steps.cfg.outputs.configured == 'true'
+        run: echo "tag=${{ github.event.inputs.tag || 'latest' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        if: steps.cfg.outputs.configured == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Aliyun ACR
+        if: steps.cfg.outputs.configured == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.DST_REGISTRY }}
+          username: ${{ env.DST_USERNAME }}
+          password: ${{ env.DST_PASSWORD }}
+
+      - name: Pull from GHCR, push to Aliyun ACR
+        if: steps.cfg.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          SRC="${SRC_IMAGE}:${{ steps.tag.outputs.tag }}"
+          DST="${DST_REGISTRY}/${DST_NAMESPACE}/strata-p100:${{ steps.tag.outputs.tag }}"
+          echo "pulling $SRC"
+          docker pull "$SRC"
+          docker tag "$SRC" "$DST"
+          echo "pushing $DST"
+          docker push "$DST"
+          {
+            echo "## Synced to Aliyun ACR"
+            echo '```'
+            echo "$DST"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

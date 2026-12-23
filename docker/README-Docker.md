@@ -58,6 +58,10 @@ docker tag ghcr.io/<owner>/strata-p100:latest strata-p100:local
 > `read:packages` 权限的 Personal Access Token),或在仓库 Packages 页面把该
 > package 的可见性改为 Public。
 
+> 国内从 GHCR 拉取很慢?仓库自带 `.github/workflows/sync-aliyun.yml`:在 GitHub
+> 配好阿里云 ACR 的四个 secrets 后,每次 main 分支构建成功会自动把 `:latest` 同步
+> 到你的阿里云仓库(国内拉取快);版本标签用手动触发同步。详见该文件头部说明。
+
 ### 2. 准备模型数据
 
 按各 bundle 的 README 从 HuggingFace 下载权重,放进数据目录,例如:
