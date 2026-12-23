@@ -21,9 +21,13 @@
 # See docker/README-Docker.md for details.
 
 ARG CUDA_VERSION=12.9.1
+# Platform for the base images. buildx injects the real target platform (the
+# CI workflow passes --platform linux/amd64); plain `docker build` falls back
+# to this default, which is what Tesla P100 hosts need anyway.
+ARG TARGETPLATFORM=linux/amd64
 
 ########## 1. builder ##########
-FROM --platform=linux/amd64 nvidia/cuda:${CUDA_VERSION}-devel-ubuntu24.04 AS builder
+FROM --platform=$TARGETPLATFORM nvidia/cuda:${CUDA_VERSION}-devel-ubuntu24.04 AS builder
 
 ARG LLAMA_SWAP_VERSION=286
 ENV DEBIAN_FRONTEND=noninteractive
@@ -112,9 +116,12 @@ RUN curl -fsSL -o /tmp/llama-swap.tar.gz \
  && test -x bin/llama-swap
 
 # --- runtime config: run JSONs + docker/ helpers ---
-COPY "qwen4-35b-a3b-nariq/run/"            config/qwen4-35b-a3b-nariq/run/
-COPY "qwen4 35b a3b patches/run/"          config/qwen4-35b-a3b/run/
-COPY "qwen4-q6k-and-qwen38-nvfp4/run/"     config/qwen4-q6k/run/
+# The "qwen4 35b a3b patches" source dir contains spaces, and BuildKit splits
+# COPY sources on whitespace (quoted strings are not joined), so match its
+# three spaces with exact single-char wildcards instead.
+COPY qwen4-35b-a3b-nariq/run/              config/qwen4-35b-a3b-nariq/run/
+COPY qwen4?35b?a3b?patches/run/            config/qwen4-35b-a3b/run/
+COPY qwen4-q6k-and-qwen38-nvfp4/run/       config/qwen4-q6k/run/
 COPY smart-iq3s/run/                       config/smart-iq3s/run/
 COPY looped-qwen38-iq3s/run/               config/looped-qwen38-iq3s/run/
 COPY nemochonk-95b-ud-q4-k-xl/run/         config/nemochonk-95b-ud-q4-k-xl/run/
@@ -130,7 +137,7 @@ RUN find src/engine -type d -name CMakeFiles -prune -exec rm -rf {} + 2>/dev/nul
     true
 
 ########## 2. runtime ##########
-FROM --platform=linux/amd64 nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu24.04 AS runtime
+FROM --platform=$TARGETPLATFORM nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu24.04 AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
