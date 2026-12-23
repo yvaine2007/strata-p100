@@ -1,0 +1,46 @@
+# docker compose for the P100 Strata image.
+#
+#   STRATA_KEY=*** docker compose -f docker/docker-compose.yml up -d
+#
+# Edit the volume path below to point at your model data directory; inside the
+# container the run configs expect it at /mnt/models/strata-data.
+
+services:
+  strata-p100:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: p100-strata-kernels:local
+    container_name: strata-p100
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      # Model data (GGUFs, packs, engrams, ...). Keep the container path as-is
+      # unless you also adjust docker/path-rules/*.sed.
+      - /mnt/models/strata-data:/mnt/models/strata-data
+      # Optional: override path-rewrite rules or the llama-swap config
+      # without rebuilding the image:
+      # - ./path-rules:/opt/strata/docker/path-rules
+      # - ./llama-swap-config.yaml:/opt/strata/docker/llama-swap-config.yaml
+    environment:
+      # Double quotes keep compose ${VAR:-default} interpolation working.
+      STRATA_KEY: "***"               # leave empty to auto-generate (printed in container log)
+      # Free-RAM gate before a model may load. Default 20 suits a 32 GB host;
+      # raise it on bigger machines (the repo's nariq entry uses 80).
+      STRATA_LAUNCH_MIN_AVAIL_GB: "${STRATA_LAUNCH_MIN_AVAIL_GB:-20}"
+      # PLE/engram table I/O mode. The run configs pin it in RAM (--ple-io ram,
+      # 21.76 GB for the qwen4 shared engram). "direct" (unbuffered SSD reads,
+      # the engine default) frees those pages - what 32 GB hosts need; "mmap"
+      # is page-cache backed. Set STRATA_PLE_IO=ram (64+ GB machines) for the
+      # bundle benchmark behaviour.
+      STRATA_PLE_IO: "${STRATA_PLE_IO:-direct}"
+      # STRATA_GPU_ID: "00000000:03:00.0"   # only needed with several GPUs
+      # STRATA_ALLOWED_HOSTS: "*"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

@@ -1,0 +1,110 @@
+# llama-swap config for the P100 Strata Docker image.
+#
+# One model is loaded at a time on the 16 GB Tesla P100; llama-swap hot-swaps
+# models on demand (a request for another model unloads the current one first).
+# Upstream reference config: ../llama-swap-config.yaml (repo root).
+#
+# Every entry runs docker/launch-engine.sh, which waits for the previous model
+# to release VRAM/RAM, rewrites host paths in the run JSON to container paths
+# (docker/path-rules/<engine>.sed) and starts the engine's terminal server.py.
+
+healthCheckTimeout: 900     # seconds a model may take to load (35B/95B on P100)
+startPort: 10001            # first port for backend engines
+sendLoadingState: true
+unloadTimeout: 90
+logLevel: info
+
+# Bearer token for the API. The entrypoint generates a random key when
+# STRATA_KEY is unset and prints it to the container log.
+apiKeys:
+  - "${env.STRATA_KEY}"
+
+# The Strata chat page polls its server every second; those background requests
+# must not switch models. (Same list as the repo root config.)
+upstream:
+  ignorePaths:
+    - '.*\.(js|json|css|png|gif|jpg|jpeg|ico|txt|svg|woff2)$'
+    - '^/health$'
+    - '^/v1/status$'
+    - '^/(config|settings|mcp|stats|metrics)$'
+    - '^/v1/models$'
+
+models:
+  # ---------- qwen4-nariq engine ----------
+  qwen4-nariq:
+    name: "Qwen4 NariQ: Qwen4-35B-A3B NariQ GGUF + BF16 engram + MTP (P100 sm_60)"
+    description: "qwen4-35b-a3b-nariq bundle. Needs ~40 GB free RAM at load. See qwen4-35b-a3b-nariq/README.md"
+    cmd: /opt/strata/docker/launch-engine.sh nariq /opt/strata/config/qwen4-35b-a3b-nariq/run/qwen4-35b-nariq.json ${PORT}
+    capabilities:
+      context: 262144
+    aliases:
+      - "nariq"
+      - "qwen4-35b-nariq"
+    metadata:
+      reasoning: [off, low, high, max]
+    ttl: 0
+
+  # ---------- qwen4 engine (QUASAR-QAT family, q4-lite build) ----------
+  qwen4-q4kxl:
+    name: "Qwen4 Q4_K_XL: Qwen4-35B-A3B QUASAR-QAT UD-Q4_K_XL (P100 sm_60)"
+    description: "qwen4 35b a3b patches bundle. See qwen4 35b a3b patches/README.md"
+    cmd: /opt/strata/docker/launch-engine.sh qwen4 /opt/strata/config/qwen4-35b-a3b/run/qwen4-35b-q4kxl.json ${PORT}
+    ttl: 0
+
+  qwen4-q6kxl:
+    name: "Qwen4 Q6_K_XL: Qwen4-35B-A3B QUASAR-QAT UD-Q6_K_XL (P100 sm_60)"
+    description: "qwen4 35b a3b patches bundle. See qwen4 35b a3b patches/README.md"
+    cmd: /opt/strata/docker/launch-engine.sh qwen4 /opt/strata/config/qwen4-35b-a3b/run/qwen4-35b-q6kxl.json ${PORT}
+    ttl: 0
+
+  qwen4-q8:
+    name: "Qwen4 Q8_0: Qwen4-35B-A3B Q8_0 (P100 sm_60)"
+    description: "qwen4 35b a3b patches bundle. See qwen4 35b a3b patches/README.md"
+    cmd: /opt/strata/docker/launch-engine.sh qwen4 /opt/strata/config/qwen4-35b-a3b/run/qwen4-35b-q8_0.json ${PORT}
+    ttl: 0
+
+  qwen4-q6-k:
+    name: "Qwen4 Q6_K: Qwen4-35B-A3B Q6_K pack (P100 sm_60)"
+    description: "qwen4-q6k-and-qwen38-nvfp4 bundle (qwen4 engine, q4-lite build). See qwen4-q6k-and-qwen38-nvfp4/README.md"
+    cmd: /opt/strata/docker/launch-engine.sh qwen4 /opt/strata/config/qwen4-q6k/run/qwen4-35b-q6_k.json ${PORT}
+    ttl: 0
+
+  # ---------- qwen38-0.2.11 engine (Strata 0.2.11) ----------
+  smart-iq3s:
+    name: "Smart IQ3_S: Swift 1.5 IQ3_S, int8 KV-resident 32768 (P100 sm_60)"
+    description: "smart-iq3s bundle, Strata 0.2.11. STRATA_PLE_IO=direct unpins the PLE table, but the experts stay RAM-resident by design (repo tested on a 125 GiB-RAM host). See smart-iq3s/notes/"
+    cmd: /opt/strata/docker/launch-engine.sh qwen38 /opt/strata/config/smart-iq3s/run/smart-iq3s-0211-kvres.json ${PORT}
+    ttl: 0
+
+  ista-looped:
+    name: "ISTA IQ3_S looped: looped-draft variant (Strata 0.2.11, P100 sm_60)"
+    description: "looped-qwen38-iq3s bundle. STRATA_PLE_IO=direct unpins the PLE table; experts remain RAM-resident (repo tested on a 125 GiB-RAM host). See looped-qwen38-iq3s/README.md"
+    cmd: /opt/strata/docker/launch-engine.sh qwen38 /opt/strata/config/looped-qwen38-iq3s/run/ista-iq3s-looped.json ${PORT}
+    ttl: 0
+
+  # ---------- nemochonk engine (RubenTorney Strata fork) ----------
+  nemochonk-q4:
+    name: "NemoChonk Nano 95B UD-Q4_K_XL (P100 sm_60, 256K elastic context)"
+    description: "nemochonk-95b-ud-q4-k-xl bundle. Needs 64+ GiB RAM (95B experts are RAM-resident). Vision (pixtral) is NOT built - text only. See nemochonk-95b-ud-q4-k-xl/README.md"
+    cmd: /opt/strata/docker/launch-engine.sh nemochonk /opt/strata/config/nemochonk-95b-ud-q4-k-xl/run/nemochonk-nano-95b-ud-q4-k-xl.json ${PORT}
+    capabilities:
+      context: 262144
+    ttl: 0
+
+  nemochonk-q8:
+    name: "NemoChonk Nano 95B UD-Q8_K_XL (P100 sm_60, 256K elastic context)"
+    description: "nemochonk-95b-ud-q8-k-xl bundle. Needs 64+ GiB RAM (46+ GiB pinned). Vision (pixtral) is NOT built - text only. See nemochonk-95b-ud-q8-k-xl/README.md"
+    cmd: /opt/strata/docker/launch-engine.sh nemochonk /opt/strata/config/nemochonk-95b-ud-q8-k-xl/run/nemochonk-nano-95b-ud-q8-k-xl.json ${PORT}
+    capabilities:
+      context: 262144
+    ttl: 0
+
+# Model(s) to load when the server starts. Empty = nothing preloaded; the first
+# API request loads its model. Example:
+# hooks:
+#   on_startup:
+#     preload:
+#       - "qwen4-nariq"
+hooks:
+  on_startup:
+    preload: []

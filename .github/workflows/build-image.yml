@@ -1,0 +1,72 @@
+name: Build P100 Strata Docker image
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "engine/**"
+      - "docker/**"
+      - ".github/workflows/build-image.yml"
+      - "qwen4-35b-a3b-nariq/run/**"
+      - "qwen4 35b a3b patches/run/**"
+      - "smart-iq3s/run/**"
+      - "looped-qwen38-iq3s/run/**"
+      - "nemochonk-95b-ud-q4-k-xl/run/**"
+      - "nemochonk-95b-ud-q8-k-xl/run/**"
+      - "qwen4-q6k-and-qwen38-nvfp4/run/**"
+  workflow_dispatch:
+
+concurrency:
+  group: build-image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build-and-push:
+    name: Build & push (linux/amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute image name (GHCR requires lowercase)
+        id: meta
+        run: echo "image=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/p100-strata-kernels" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # First build compiles all four CUDA engines (~2-4 h on a 4-core runner).
+      # Later builds reuse the GHA layer cache and finish in minutes when
+      # engine/ is unchanged. workflow_dispatch builds but does NOT push.
+      - name: Build (and push) image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          push: "${{ github.event_name == 'push' }}"
+          tags: |
+            ${{ steps.meta.outputs.image }}:latest
+            ${{ steps.meta.outputs.image }}:sha-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            CUDA_VERSION=12.9.1
+            LLAMA_SWAP_VERSION=286

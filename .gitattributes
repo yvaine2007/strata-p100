@@ -1,0 +1,8 @@
+# Files added for Docker/CI must use LF line endings so they run inside
+# Linux containers (CRLF breaks sh scripts and sed rule files).
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+*.sh text eol=lf
+*.sed text eol=lf
+docker/** text eol=lf
+.github/** text eol=lf

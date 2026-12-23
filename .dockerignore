@@ -1,0 +1,4 @@
+# Keep the build context small; the image only needs engine/ + run configs + docker/.
+.git
+**/*.gguf
+**/build-*/
