@@ -47,8 +47,15 @@ docker build -t p100-strata-kernels .
 或推送到 GitHub 后由 Actions 自动构建(见下文「GitHub Actions」),然后:
 
 ```bash
+# <owner> = GitHub 用户名(本仓库为 yvaine2007)
 docker pull ghcr.io/<owner>/p100-strata-kernels:latest
+# 下面的 docker run 与 docker compose 都用这个本地标签:
+docker tag ghcr.io/<owner>/p100-strata-kernels:latest p100-strata-kernels:local
 ```
+
+> 若 pull 返回 denied/unauthorized:执行 `docker login ghcr.io`(用户名 + 带
+> `read:packages` 权限的 Personal Access Token),或在仓库 Packages 页面把该
+> package 的可见性改为 Public。
 
 ### 2. 准备模型数据
 
@@ -81,7 +88,7 @@ docker run -d --name strata-p100 --gpus all \
   -p 8080:8080 \
   -v /path/to/strata-data:/mnt/models/strata-data \
   -e STRATA_KEY=*** \
-  p100-strata-kernels
+  p100-strata-kernels:local
 ```
 
 或用 compose(先编辑 `docker/docker-compose.yml` 里的数据目录路径):
