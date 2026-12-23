@@ -270,6 +270,25 @@ Copy `run/qwen4-35b-q4kxl.json` and/or `run/qwen4-35b-q6kxl.json` and replace `/
 - **In OpenCode (`~/.config/opencode/opencode.json`):**
   Merge `opencode/qwen4-opencode-snippet.json` under `provider.strata.models` (includes both `qwen4` and `qwen4-q6`, 256K context, text + image, `off`/`low`/`high`/`xhigh`).
 
+### Field-Verified Profile: P100 16GB + 32GB RAM (via Docker image)
+
+`run/qwen4-35b-q4kxl.p100-verified.json` is a field-verified configuration for a **16GB P100 + 32GB DDR4** host (i5-13500H, December 2026), served through the Docker image (`ghcr.io/yvaine2007/strata-p100`). Measured: **~51 t/s decode** (stable across short and long prompts), **~97 t/s prefill cold / ~394 t/s warm** (prompt-cache hit), 0 HTTP errors.
+
+Differences from the default `qwen4-35b-q4kxl.json` (tuned for 16GB VRAM + 32GB RAM):
+
+| Parameter | Default | Verified | Why |
+| --- | --- | --- | --- |
+| `--spec` | `8` | `6` | Lower speculation depth; stable on 16GB VRAM |
+| `--max-context` | `262144` | `131072` | Halves the KV footprint |
+| `--kv` | `int8` | `q4_0` | 4-bit KV cache saves VRAM/RAM |
+| `--kv-resident` | `20480` | `16384` | Matches the halved context |
+| `--ple-io` | `ram` | `direct` | 32GB RAM cannot pin the engram table in RAM; direct SSD reads (the Docker image's `STRATA_PLE_IO=direct` default does the same via the launcher override) |
+| `--vram-reserve-mib` | `448` | `128` | Tighter VRAM budget |
+
+Data-file variants proven to work (the engine reads quantization from file content, not filenames — any layout works as long as the JSON paths point at real files): an `AP-Q4_K_XL` trunk40 + pack, an **`IQ4_NL` engram** in place of the default `Q8_0`, and a **`Q8_0` mmproj** in place of `F16`. Keep `--expert-profile-save` pointed at a writable **copy** of the profile (the engine writes routing data back into it).
+
+The verified file's data paths use the Docker mount convention (`/mnt/models/strata-data/...`); outside Docker, replace that prefix with your data root. Engine paths keep the `/path/to/...` placeholders that `docker/path-rules/qwen4.sed` rewrites inside the image.
+
 ---
 
 ## What's Inside This Folder
