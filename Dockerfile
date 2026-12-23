@@ -87,6 +87,20 @@ RUN cmake -S src/engine/qwen4/engine \
       -DSTRATA_BUILD_TESTS=OFF \
  && cmake --build src/engine/qwen4/build-q4lite-sm60 --target strata -j "$(nproc)"
 
+# --- qwen38-0.2.11: the published snapshot ships without tests/ and bench/
+#     (its CMakeLists admits this at L161), but a few test/bench targets are
+#     gated only by STRATA_ENABLE_CUDA / STRATA_NATIVE_EXPERTS / UNIX rather
+#     than by STRATA_BUILD_TESTS or an EXISTS check, so the generate step
+#     aborts with "No SOURCES given to target: hc_q8_stream_test". Stub every
+#     test/bench source the CMakeLists references with an empty file: the
+#     image builds only --target strata, so the stubs are never compiled.
+#     (tests/CMakeLists.txt and bench/micro are deliberately NOT created:
+#     their absence keeps the EXISTS guards at L163/L2952 false.) ---
+RUN cd src/engine/qwen38-0.2.11 && \
+    grep -ohE '(tests|bench)/[A-Za-z0-9_/.-]+\.(cpp|cu|c|h|hpp)' CMakeLists.txt | sort -u | \
+    while read -r f; do mkdir -p "$(dirname "$f")"; : > "$f"; done && \
+    test -f tests/cuda/hc_q8_stream_test.cu
+
 # --- qwen38-0.2.11 (Strata 0.2.11, smart-iq3s family): same CUDA switch as
 #     above (its monolithic CMakeLists gates `add_executable(strata ...)` on
 #     STRATA_ENABLE_CUDA too). STRATA_GGML_DIR points at the vendored
