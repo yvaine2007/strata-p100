@@ -11,7 +11,7 @@ set -eu
 mkdir -p /var/log/strata /run/strata
 
 if [ -z "${STRATA_KEY:-}" ]; then
-  STRATA_KEY="str… -n)"
+  STRATA_KEY="str$(head -c 256 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 32)"
   export STRATA_KEY
   echo "[entrypoint] WARNING: STRATA_KEY is not set; generated API key: ${STRATA_KEY}" >&2
   echo "[entrypoint] Pass -e STRATA_KEY=*** to choose your own key." >&2
