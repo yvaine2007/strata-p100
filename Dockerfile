@@ -21,13 +21,13 @@
 # See docker/README-Docker.md for details.
 
 ARG CUDA_VERSION=12.9.1
-# Platform for the base images. buildx injects the real target platform (the
-# CI workflow passes --platform linux/amd64); plain `docker build` falls back
-# to this default, which is what Tesla P100 hosts need anyway.
-ARG TARGETPLATFORM=linux/amd64
+# No --platform on the FROM lines on purpose: the CI workflow's buildx already
+# pins linux/amd64, and plain `docker build` uses the host platform, which is
+# what Tesla P100 hosts (x86_64) need. Setting --platform=$TARGETPLATFORM in
+# FROM only earns a "redundant" lint warning.
 
 ########## 1. builder ##########
-FROM --platform=$TARGETPLATFORM nvidia/cuda:${CUDA_VERSION}-devel-ubuntu24.04 AS builder
+FROM nvidia/cuda:${CUDA_VERSION}-devel-ubuntu24.04 AS builder
 
 ARG LLAMA_SWAP_VERSION=286
 ENV DEBIAN_FRONTEND=noninteractive
@@ -67,31 +67,51 @@ RUN cmake -S src/engine/nemochonk/engine/src/nemochonk \
  && cmake --build src/engine/nemochonk/build-nemochonk-sm60 \
       --target strata-nemochonk -j "$(nproc)"
 
-# --- qwen4 (Strata q4-lite): portable = AVX2 baseline, runs on any x86_64 ---
+# --- qwen4 (Strata q4-lite): flags per "qwen4 35b a3b patches/build-flags.txt",
+#     the exact CMakeCache of the machine that produced the benchmarks.
+#     STRATA_ENABLE_CUDA is the switch that defines the `strata` server target
+#     at all (cmake/strata_gpu_engine.cmake); without it the build is CPU-only
+#     and ninja has no `strata` target. STRATA_PORTABLE=ON keeps the binary on
+#     the AVX2 baseline so it also runs on CPUs without the AVX-512/VNNI that
+#     the CI builder has. ---
 RUN cmake -S src/engine/qwen4/engine \
       -B src/engine/qwen4/build-q4lite-sm60 -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_CUDA_ARCHITECTURES=60 \
+      -DSTRATA_ENABLE_CUDA=ON \
       -DSTRATA_EXPERIMENTAL_SM60=ON \
       -DSTRATA_PORTABLE=ON \
+      -DSTRATA_GEOMETRY=q4_lite \
+      -DSTRATA_NATIVE_EXPERTS=ON \
+      -DSTRATA_Q6K_EXPERTS=ON \
       -DSTRATA_BUILD_TESTS=OFF \
  && cmake --build src/engine/qwen4/build-q4lite-sm60 --target strata -j "$(nproc)"
 
-# --- qwen38-0.2.11 (Strata 0.2.11, smart-iq3s family) ---
+# --- qwen38-0.2.11 (Strata 0.2.11, smart-iq3s family): same CUDA switch as
+#     above (its monolithic CMakeLists gates `add_executable(strata ...)` on
+#     STRATA_ENABLE_CUDA too). STRATA_GGML_DIR points at the vendored
+#     llama.cpp; the default (empty) would fetch a pinned commit from the
+#     network at configure time, and the benchmark machine used this same
+#     vendored tree. ---
 RUN cmake -S src/engine/qwen38-0.2.11 \
       -B src/engine/qwen38-0.2.11/build-sm60 -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_CUDA_ARCHITECTURES=60 \
+      -DSTRATA_ENABLE_CUDA=ON \
       -DSTRATA_EXPERIMENTAL_SM60=ON \
       -DSTRATA_PORTABLE=ON \
+      -DSTRATA_GGML_DIR=/opt/strata/src/engine/qwen38-0.2.11/third_party/llama.cpp \
       -DSTRATA_BUILD_TESTS=OFF \
  && cmake --build src/engine/qwen38-0.2.11/build-sm60 --target strata -j "$(nproc)"
 
-# --- qwen4-nariq (Qwen4-35B-A3B NariQ bundle engine) ---
+# --- qwen4-nariq (Qwen4-35B-A3B NariQ bundle engine): flags per
+#     "qwen4-35b-a3b-nariq/build-flags.txt" + STRATA_PORTABLE=ON (AVX2 floor,
+#     see the qwen4 step above) ---
 RUN cmake -S src/engine/qwen4-nariq/engine \
       -B src/engine/qwen4-nariq/build-nariq-sm60 -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_CUDA_ARCHITECTURES=60 \
+      -DSTRATA_ENABLE_CUDA=ON \
       -DSTRATA_EXPERIMENTAL_SM60=ON \
       -DSTRATA_PORTABLE=ON \
       -DSTRATA_GEOMETRY=q4_lite \
@@ -137,7 +157,7 @@ RUN find src/engine -type d -name CMakeFiles -prune -exec rm -rf {} + 2>/dev/nul
     true
 
 ########## 2. runtime ##########
-FROM --platform=$TARGETPLATFORM nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu24.04 AS runtime
+FROM nvidia/cuda:${CUDA_VERSION}-runtime-ubuntu24.04 AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
