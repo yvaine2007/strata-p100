@@ -47,3 +47,15 @@ git apply /path/to/nemochonk-95b-ud-q4-k-xl/patches/strata-nemochonk-p100-ud-q4-
 cmake -S engine/src/nemochonk -B build-nemochonk-sm60 -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=60
 cmake --build build-nemochonk-sm60 -j14
 ```
+
+## Field Notes (2026-12-24, Tesla P100 16 GB + 32 GB DDR4, Docker)
+
+- **IQ2-family trunks (e.g. `UD-IQ2_XXS`) do not work.** The engine loads and reports READY, but
+  generations collapse into real-token gibberish loops; identical with `--mtp 0` and with the
+  `STRATA_NC_TRUNK_Q4*` env lines removed. The sm_60 kernels in this bundle are verified for the
+  `UD-Q4_K_XL` / `UD-Q8_K_XL` trunks only; the generic IQ2 path mis-dequantizes. Skip IQ2 quants.
+- **The unsloth `mmproj-F16.gguf` / `mmproj-BF16.gguf` (repo created 2026-12-18) are incompatible
+  with the bundled vision encoder.** That export has no `v.patch_embd.bias`, `v.position_embd.weight`,
+  `v.post_ln.*` or `v.deepstack.*` tensors, and the encoder aborts with `the vision projector lacks
+  the tensor v.patch_embd.bias`; the model then runs text-only. No older compatible revision exists
+  (the repo's whole history is 2026-12-18..19). Vision for nemochonk is therefore unavailable for now.

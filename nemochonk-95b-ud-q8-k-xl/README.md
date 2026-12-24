@@ -95,3 +95,5 @@ ninja -C build-nemochonk-sm60 strata-nemochonk -j $(nproc)
 - Parks active DSA KV (`k`/`v`/`idx_k`), MTP KV, GDP conv+SSM states, and `saved_last_h` into host RAM on conversation switch (LRU eviction by slot count and byte budget), and restores transparently with elastic VMM (`ensure_kv_mapped`).
 - Emits the standard `strata serve: conversation cache: parked/restored ...` stderr lines and `conversation_cache_mib`/`conversation_cache_slots` in `INFO` so Strata Monitor UI & Prometheus metrics pick it up automatically.
 - **Measured on P100 (`sm_60`)**: A→B→A→B multi-turn switch (~1,349 tokens each): cold prefill `2,259 ms` → RAM restore `5.3 ms` (`59.5 ms` total prompt, **38× faster**), `~42 MiB` RAM per 1.3K-token snapshot.
+
+See the Field Notes in `../nemochonk-95b-ud-q4-k-xl/README.md`: IQ2-family trunks mis-dequantize on sm_60 (garbled output), and the unsloth mmproj exports lack tensors the bundled vision encoder requires.
