@@ -460,7 +460,11 @@ def expert_layout(model: Model, src: pathlib.Path):
         trunk = int(meta["qwen4exp.block_count"]) - n_mtp
         exps = [n for n in exps if int(n.split(".")[1]) < trunk]
     if not exps:
-        return "the model has no expert tensors (blk.N.ffn_{gate,up,down}_exps.weight)"
+        # NariQ flow: the dense extraction skips routed experts (they stay in the NariQ GGUF, where the
+        # engine's NariQMoE transcodes them at load).  Such a model packs with an empty expert table:
+        # dense.bin/index/tokenizer only, and no native_experts.txt (the engine falls back to its
+        # canonical layout, which NariQ mode never consults for experts).
+        return [], "", 0, 0
     # Enumerate routing blocks after the dense prefix.
     blocks = sorted({int(n.split(".")[1]) for n in exps})
     block_base = blocks[0]
@@ -683,12 +687,17 @@ def main() -> int:
         print(got)
         return 1
     layout, text, n_expert, offset = got
+    if not layout:
+        print("iq_pack: model has no expert tensors - packing dense.bin/index/tokenizer only "
+              "(NariQ flow: experts load from --nariq-gguf)")
     if any(t.type_name == "NVFP4" for *_, ts in layout for t in ts):
         a.experts_bin = True   # the GGUF holds the weights without the scale tails: the engine must read experts.bin
     # ---- prism.hadamard: rotated experts need hadamard.txt beside native_experts.txt, which becomes v5 so an engine
     # that cannot rotate refuses the pack (instead of running the folded experts on unrotated activations)
-    t0 = layout[0][5]
-    had = hadamard_spec(g.metadata, layout, int(t0[0].shape[0]), int(t0[2].shape[0]))
+    had = None
+    if layout:
+        t0 = layout[0][5]
+        had = hadamard_spec(g.metadata, layout, int(t0[0].shape[0]), int(t0[2].shape[0]))
     if isinstance(had, str) and not had.startswith("# strata hadamard"):
         print("prism.hadamard: " + had)
         return 1
@@ -786,10 +795,11 @@ def main() -> int:
         htmp.replace(out / "hadamard.txt")
     else:
         (out / "hadamard.txt").unlink(missing_ok=True)      # a previous Hadamard model's, packed into this folder
-    tmp = out / "native_experts.txt.tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fo:
-        fo.write(text)
-    tmp.replace(out / "native_experts.txt")
+    if layout:
+        tmp = out / "native_experts.txt.tmp"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fo:
+            fo.write(text)
+        tmp.replace(out / "native_experts.txt")
     if a.skip_experts or not a.experts_bin:
         if path.exists() and not a.experts_bin:
             print("note: %s/experts.bin exists; the engine reads it instead of the GGUF" % out)

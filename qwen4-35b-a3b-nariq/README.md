@@ -62,6 +62,9 @@ nvcc -O3 -arch=sm_60 -Wno-deprecated-gpu-targets -o nariq_extract_dense_iq4nl to
 # Strata pack (dense.bin/index/conversions/tokenizer exported from the dense GGUF):
 terminal/.venv/bin/python terminal/tools/iq_pack.py --gguf models/qwen4-35b-a3b-nariq-dense.gguf --out packs/nariq --compat-bf16
 #   -> packs/nariq/dense.bin (1,868,714,496 B), index.txt, conversions.json, compat-bf16.json, tokenizer/
+#   NOTE: the dense GGUF deliberately carries no routed-expert tensors - NariQ mode loads experts
+#   from --nariq-gguf through NariQMoE at startup - so this pack is dense.bin/index/tokenizer
+#   only and there is no native_experts.txt by design; the engine falls back to the canonical layout, which the expert path never consults.
 
 # MTP runtime pack (Dec-7 Q8_0 sidecar -> IQ4_NL experts):
 terminal/.venv/bin/python terminal/tools/qwen4_mtp_rt.py --gguf mtp-Qwen4-35B-A3B-Q8_0.gguf --out mtp-1207/rt-iq4nl --experts iq4_nl
