@@ -19,6 +19,12 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
+      # Optional LAN access to the Strata chat web UI of the loaded model:
+      # llama-swap assigns engine ports from startPort=10001 in load order,
+      # so publish the range you need; ALSO add "host": "0.0.0.0" (top-level
+      # key) to the run JSON that model uses, else the engine stays bound to
+      # the container loopback and the published port never answers.
+      # - "10001-10010:10001-10010"
     volumes:
       # Model data (GGUFs, packs, engrams, ...). Keep the container path as-is
       # unless you also adjust docker/path-rules/*.sed.
