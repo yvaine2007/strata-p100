@@ -42,6 +42,7 @@
  "log": "/mnt/models/strata-data/qwen4-docker/qwen4-q4kxl.log",
  "lib_dirs": ["/path/to/cuda-12.9/bin", "/path/to/cuda-12.9/lib64"],
  "port": 8081,
+ "host": "0.0.0.0",
  "cuda": 12,
  "gpu": 0,
  "gpus_asked": true,

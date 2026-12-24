@@ -289,6 +289,8 @@ Data-file variants proven to work (the engine reads quantization from file conte
 
 The verified file's data paths use the Docker mount convention (`/mnt/models/strata-data/...`); outside Docker, replace that prefix with your data root. Engine paths keep the `/path/to/...` placeholders that `docker/path-rules/qwen4.sed` rewrites inside the image.
 
+The verified file also sets a top-level `"host": "0.0.0.0"` so the engine answers on all interfaces inside the container. To reach the chat web UI from other LAN devices, publish the engine port in `docker/docker-compose.yml` (one `"HOST:CONTAINER"` line per port, 10001+ in load order) and recreate the container.
+
 ---
 
 ## What's Inside This Folder

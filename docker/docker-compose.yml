@@ -21,10 +21,13 @@ services:
       - "8080:8080"
       # Optional LAN access to the Strata chat web UI of the loaded model:
       # llama-swap assigns engine ports from startPort=10001 in load order,
-      # so publish the range you need; ALSO add "host": "0.0.0.0" (top-level
-      # key) to the run JSON that model uses, else the engine stays bound to
-      # the container loopback and the published port never answers.
-      # - "10001-10010:10001-10010"
+      # so publish the ports you need, one line each (range syntax like
+      # "10001-10010:10001-10010" is silently ignored by some older compose
+      # versions); ALSO add "host": "0.0.0.0" (top-level key) to the run
+      # JSON that model uses, else the engine stays bound to the container
+      # loopback and the published port never answers. Port changes need
+      # "docker compose up -d --force-recreate"; restart is not enough.
+      # - "10005:10005"
     volumes:
       # Model data (GGUFs, packs, engrams, ...). Keep the container path as-is
       # unless you also adjust docker/path-rules/*.sed.
