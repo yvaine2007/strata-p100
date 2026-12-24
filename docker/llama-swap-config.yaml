@@ -83,6 +83,8 @@ models:
     ttl: 0
 
   # ---------- nemochonk engine (RubenTorney Strata fork) ----------
+  # 64+ GB host RAM required for both entries below; 32 GB machines are
+  # OOM-killed (SIGKILL) during model load. Verified 2026-12-24.
   nemochonk-q4:
     name: "NemoChonk Nano 95B UD-Q4_K_XL (P100 sm_60, 256K elastic context)"
     description: "nemochonk-95b-ud-q4-k-xl bundle. Needs 64+ GiB RAM (95B experts are RAM-resident). Vision (pixtral) is NOT built - text only. See nemochonk-95b-ud-q4-k-xl/README.md"
@@ -91,6 +93,7 @@ models:
       context: 262144
     ttl: 0
 
+  # 64+ GB host RAM required (same reason).
   nemochonk-q8:
     name: "NemoChonk Nano 95B UD-Q8_K_XL (P100 sm_60, 256K elastic context)"
     description: "nemochonk-95b-ud-q8-k-xl bundle. Needs 64+ GiB RAM (46+ GiB pinned). Vision (pixtral) is NOT built - text only. See nemochonk-95b-ud-q8-k-xl/README.md"

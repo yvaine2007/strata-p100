@@ -59,3 +59,6 @@ cmake --build build-nemochonk-sm60 -j14
   `v.post_ln.*` or `v.deepstack.*` tensors, and the encoder aborts with `the vision projector lacks
   the tensor v.patch_embd.bias`; the model then runs text-only. No older compatible revision exists
   (the repo's whole history is 2026-12-18..19). Vision for nemochonk is therefore unavailable for now.
+- **64+ GB host RAM is required** (measured 2026-12-24): the 95B trunks simply do not fit a 32 GB
+  box — the engine is OOM-killed (`SIGKILL`) during weight loading. On 32 GB machines use the Qwen4
+  bundles, which fit comfortably.

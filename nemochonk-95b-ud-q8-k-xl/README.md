@@ -21,6 +21,8 @@ See [`REPORT.md`](REPORT.md) for the full optimization breakdown and benchmark t
 
 - **GPU:** NVIDIA Tesla P100 (`sm_60`, 16 GiB HBM2)
 - **CPU / RAM:** x86_64 CPU with AVX2 + FMA, **64+ GiB RAM** (125 GiB recommended; `46.22 GiB` pinned for MXFP4 host experts)
+  - Confirmed by test 2026-12-24: both `UD-Q4_K_XL` and `UD-Q8_K_XL` need 64+ GB host RAM;
+    a 32 GB machine is OOM-killed (`SIGKILL`) during weight loading.
 - **CUDA:** CUDA **12.9** (CUDA 13+ dropped `sm_60`)
 - **Systemd / ulimit:** `LimitMEMLOCK=infinity` in your `strata.service` so `STRATA_NC_PIN_HOST_ARENA=1` can pin the 46.2 GiB expert arena
 

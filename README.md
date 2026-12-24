@@ -4,6 +4,7 @@
 
 - **GPU:** Tesla P100 16 GB(sm_60,无 dp4a / tensor core)
 - **CPU / 内存:** i5-13500H(12 核 / 16 线程,AVX2,无 AVX512)+ 32 GB DDR4
+- **注意**:两个 `nemochonk-95b-*` 条目(Q4_K_XL 与 Q8_K_XL)**均需 64 GB+ 主机内存**,32 GB 机器加载时会被 OOM kill(SIGKILL,2026-12-24 实测);32 GB 请选 Qwen4 系列。
 - **软件:** Ubuntu 宿主机 + Docker / nvidia-container-toolkit;镜像内 CUDA 12.9 / Ubuntu 24.04
 - **服务:** `ghcr.io/yvaine2007/strata-p100` 镜像,llama-swap 单模型热切换(用法见 `docker/README-Docker.md`)
 
