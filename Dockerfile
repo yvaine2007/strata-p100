@@ -2,7 +2,7 @@
 #
 # P100 Strata Special Kernels - all-in-one Docker image.
 #
-# Builds all four vendored Strata engines for Tesla P100 (sm_60) on CUDA 12.9
+# Builds all five vendored Strata engines for Tesla P100 (sm_60) on CUDA 12.9
 # (CUDA 13 dropped Pascal support), plus a shared Python venv, the CPU vision
 # encoder and llama-swap, which hot-swaps one model at a time behind port 8080.
 #
@@ -66,6 +66,23 @@ RUN cmake -S src/engine/nemochonk/engine/src/nemochonk \
       -DCMAKE_CUDA_ARCHITECTURES=60 \
  && cmake --build src/engine/nemochonk/build-nemochonk-sm60 \
       --target strata-nemochonk -j "$(nproc)"
+
+# --- nemochonk ncx (vendored Strata v0.2.42 tree, engine/nemochonk-0.2.42):
+#     the .strata v3.1 pack runtime with the cleanroom IQ2/IQ3 codecs and the
+#     P100-measured arch config (ncx_arch.hpp PASCAL_SM60: FP32 cuBLAS prefill
+#     + float expert path, all dp4a off). Standalone build: passing
+#     CMAKE_CUDA_ARCHITECTURES=60 marks the arch user-set, which skips the auto
+#     multi-SM list (it starts at sm_75) - same trick as the fork step above.
+#     Only the `ncx` target: nemochonk_core, ncx_zstd and ncx_cpuexp (the AVX2
+#     IQ dequant fallback behind the CPU-expert path) link in as dependencies.
+#     (Upstream's engine-internal version string is 0.1.94; the tree is from
+#     the v0.2.42 tag.) ---
+RUN cmake -S src/engine/nemochonk-0.2.42/src/nemochonk \
+      -B src/engine/nemochonk-0.2.42/build-ncx-sm60 -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_CUDA_ARCHITECTURES=60 \
+ && cmake --build src/engine/nemochonk-0.2.42/build-ncx-sm60 \
+      --target ncx -j "$(nproc)"
 
 # --- qwen4 (Strata q4-lite): flags per "qwen4 35b a3b patches/build-flags.txt",
 #     the exact CMakeCache of the machine that produced the benchmarks.
@@ -172,7 +189,7 @@ COPY docker/                               docker/
 # --- slim: drop build intermediates, strip binaries ---
 RUN find src/engine -type d -name CMakeFiles -prune -exec rm -rf {} + 2>/dev/null || true; \
     find src/engine -type f \( -name '*.o' -o -name '*.obj' \) -delete 2>/dev/null || true; \
-    find src/engine -type f \( -name 'strata*' -o -name '*.so' -o -name '*.so.*' \) \
+    find src/engine -type f \( -name 'strata*' -o -name 'ncx' -o -name '*.so' -o -name '*.so.*' \) \
       -exec strip --strip-unneeded {} + 2>/dev/null || true; \
     find /opt/strata -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true; \
     true

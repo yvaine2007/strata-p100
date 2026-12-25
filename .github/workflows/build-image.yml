@@ -52,7 +52,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # First build compiles all four CUDA engines (~2-4 h on a 4-core runner).
+      # First build compiles all five CUDA engines (~2-4 h on a 4-core runner).
       # Later builds reuse the GHA layer cache and finish in minutes when
       # engine/ is unchanged. workflow_dispatch builds but does NOT push.
       - name: Build (and push) image
