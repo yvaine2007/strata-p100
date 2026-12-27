@@ -113,3 +113,19 @@ def end_ids(tokenizer) -> set[int]:
         if len(got) == 1:
             ids.add(int(got[0]))
     return ids
+
+
+NO_IMAGES_REPLY = ("this NemoChonk-Nano-95B-A7B engine does not read pictures over its serve line protocol yet; send the text of the picture, or update Strata "
+                   "(an engine that reads images says images=1 at its start)")
+
+
+def encode_path(path) -> str:
+    """A file path as a GEN `image=` value (it ends at the next space: a space is %20, a percent sign %25)."""
+    return str(path).replace("%", "%25").replace(" ", "%20")
+
+
+def write_images(sources, load, normalize, cancel=None, folder=None) -> list[str]:
+    """The picture files of one request, in prompt order (serve/hy4_kind.write_images, with a folder of its own); used once the engine takes `image=` keys."""
+    import tempfile
+    from serve import hy4_kind
+    return hy4_kind.write_images(sources, load, normalize, cancel, folder or Path(tempfile.gettempdir()) / "strata-nemochonk-images")

@@ -4,18 +4,47 @@
 
 - **GPU:** Tesla P100 16 GB(sm_60,无 dp4a / tensor core)
 - **CPU / 内存:** i5-13500H(12 核 / 16 线程,AVX2,无 AVX512)+ 32 GB DDR4
-- **注意**:两个 `nemochonk-95b-*` 条目(Q4_K_XL 与 Q8_K_XL)**均需 64 GB+ 主机内存**,32 GB 机器加载时会被 OOM kill(SIGKILL,2026-12-24 实测);32 GB 请选 Qwen4 系列。
+- **注意**:两个 `nemochonk-95b-*` 条目(Q4_K_XL 与 Q8_K_XL,GGUF + fork 引擎)**均需 64 GB+ 主机内存**,32 GB 机器加载时会被 OOM kill(SIGKILL,2026-12-24 实测);32 GB 请选 Qwen4 系列或 `nemochonk-ncx`(下节:`.strata` v3.1 + ncx 引擎,32 GB 实测可跑)。
 - **软件:** Ubuntu 宿主机 + Docker / nvidia-container-toolkit;镜像内 CUDA 12.9 / Ubuntu 24.04
 - **服务:** `ghcr.io/yvaine2007/strata-p100` 镜像,llama-swap 单模型热切换(用法见 `docker/README-Docker.md`)
 
-## 我的实测(待填)
+## 我的实测
 
-跑完后把数据填进下表,并记录所用 run JSON 的关键配置(量化、上下文长度、`--ple-io`、
-`--nolayer-cpu-mmap`、数据目录结构等),供同样机型/内存配置的人参考:
-
-| 模型 | 量化 | 显存占用 | 加载时间 | 生成速度 | 所用 run JSON / 改动 | 备注 |
+| 模型 | 量化 / 格式 | 显存占用 | 加载时间 | 生成速度 | 所用 run JSON / 改动 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 待填 | | | | | | |
+| `nemochonk-ncx`(NemoChonk-Nano-95B-A7B-Preview) | `.strata` v3.1 `Compact.strata`(38.15 GB,SHA256 `27d479070590101277acbeed0efdc0c525b0ee06bbc5b14d464e208560a60812`) | trunk + KV 驻留 P100 16 GB;experts 走 ncx RAM 分层(pinned ~2 GiB + pageable 溢出,按空闲 RAM 自适应) | ~100 s | **32–34 tok/s**(temp=1.0) | 数据卷 `run/nemochonk-ncx/nemochonk-ncx.json`(`--ctx 8192`;llama-swap 条目已固化进镜像) | expert cache 命中 82.8% / 91.3%;Reasoning 折叠、OpenAI + Anthropic 端点、干净退出均验证通过 |
+
+### `nemochonk-ncx`:NemoChonk Nano 95B A7B Preview(`.strata` v3.1 + ncx 引擎)—— 32 GB 实测可跑
+
+与 `nemochonk-95b-*` 两个 fork 条目(GGUF + `strata-nemochonk --serve`,需 64 GB+)不同,这条走
+**vendored Strata v0.2.42 的 ncx 引擎**(`engine/nemochonk-0.2.42`,CI 编出 `build-ncx-sm60/ncx`),
+直接加载 `.strata` v3.1 pack;experts 由 ncx 自己的 RAM 分层管理(pinned + pageable 溢出),
+**32 GB 宿主机实测可用**:
+
+- **模型文件**(数据卷 `models/NemoChonk-Nano-95B-A7B-Preview-GGUF/`):`Compact.strata`
+  (38,153,666,560 B,当前使用)、`NemoChonk-Nano-95B-A7B-Vision.strata`(1,742,110,720 B,
+  看图用——ncx 自带编码器,**无需 mmproj**)、`DMTP5.strata`(1,075,544,064 B,已下载未启用)、
+  `tokenizer/`(9 个文件,含 `tekken.json` 33.5 MB)。
+- **部署**:run JSON 放数据卷 `run/nemochonk-ncx/nemochonk-ncx.json`(镜像更新不丢);
+  llama-swap 条目 `nemochonk-ncx` 已固化进镜像(`docker/llama-swap-config.yaml`)。run JSON
+  关键字段:`exe` → `/opt/strata/src/engine/nemochonk-0.2.42/build-ncx-sm60/ncx`、
+  `arch: "nemochonk"`、`args` 含 `--model <Compact.strata>` 与 `--ctx 8192`、`tokenizer` →
+  上面的 `tokenizer/` 目录、`sampling` temp 1.0 / top_p 1.0 / min_p 0.005(与 generation_config 一致)。
+- **看图(随本次镜像构建新增)**:run JSON 的 `args` 里加
+  `--vision /mnt/models/strata-data/models/NemoChonk-Nano-95B-A7B-Preview-GGUF/NemoChonk-Nano-95B-A7B-Vision.strata`。
+  **不要**加顶层 `"vision"` 段(那会去拉起容器里不存在的独立编码器进程)。P100 上 vision
+  编码器自动落 CPU(auto 模式需 ≥22 GiB 显存才上 GPU);ncx 会自动把 RAM keep 从 2 提到 5 GiB
+  (少 pin ~3 GiB experts,不会 OOM,decode 或略降)。生效信号:引擎 INFO 行带 `images=1`、
+  `/v1/models` 的 input_modalities 含 `image`、启动 stderr 有 `[ncx] vision encoder on CPU`。
+  serve 侧的 [IMG] 网格展开补丁已进 vendored serve 树(`server.py` / `nemochonk_kind.py` /
+  新增 `nemochonk_images.py`)。
+- **上下文**:当前 `--ctx 8192`。提升前先用纯计算的 plan 探测(服务器运行时可安全跑,不分配
+  显存):`/opt/strata/src/engine/nemochonk-0.2.42/build-ncx-sm60/ncx plan --model <Compact.strata>
+  --gpu-total-gib 16 --ctx 32768`,看输出 JSON 的预算;可行后同步改 run JSON 的 `--ctx` 与
+  llama-swap 条目的 `capabilities.context`。
+- **裸吞吐 / 自检参考**:`ncx run --model <pack> --ids <ids> --gen 32 --ctx 8192`(裸吞吐)、
+  `ncx s5check --model <pack>`(编解码自检)、`ncx image --vision <Vision.strata> --image <png>
+  --ids-file <f> --gen N`(单图;ids-file 里 [IMG]=10 占位数须等于网格数)。
 
 ## 上游原作者的环境与数据(历史参考)
 

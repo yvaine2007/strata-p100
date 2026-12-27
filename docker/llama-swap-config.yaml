@@ -102,6 +102,21 @@ models:
       context: 262144
     ttl: 0
 
+  # ---------- nemochonk ncx engine (vendored Strata v0.2.42 tree) ----------
+  # .strata v3.1 pack runtime (engine/nemochonk-0.2.42, build-ncx-sm60).
+  # Field-verified on a 32 GB host: ncx's own RAM tiering keeps the 95B
+  # experts off the pinned-RAM ceiling the fork entries above need
+  # (~100 s load, 32-34 tok/s decode). The run JSON lives on the DATA VOLUME
+  # (it survives image updates); see the repo README "我的实测" for its
+  # layout and the --vision flag (ncx reads pictures in-process, no mmproj).
+  nemochonk-ncx:
+    name: "NemoChonk Nano 95B A7B Preview - Compact.strata on ncx (P100 sm_60)"
+    description: "vendored Strata v0.2.42 ncx runtime, .strata v3.1 Compact pack (38.2 GB). 32 GB host OK. Text chain field-verified; vision = add --vision <Vision.strata> to the run JSON args (CPU encoder on P100). Run JSON: /mnt/models/strata-data/run/nemochonk-ncx/nemochonk-ncx.json"
+    cmd: /opt/strata/docker/launch-engine.sh nemochonk /mnt/models/strata-data/run/nemochonk-ncx/nemochonk-ncx.json ${PORT}
+    capabilities:
+      context: 8192
+    ttl: 0
+
 # Model(s) to load when the server starts. Empty = nothing preloaded; the first
 # API request loads its model. Example:
 # hooks:

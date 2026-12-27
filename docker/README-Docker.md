@@ -1,6 +1,6 @@
 # P100 Strata Docker 镜像说明
 
-Tesla P100(sm_60)专用:把仓库里 4 个 Strata 引擎全部编译成 CUDA 12.9 / sm_60 二进制,
+Tesla P100(sm_60)专用:把仓库里 5 个引擎构建(strata-nemochonk、ncx、qwen4、qwen38-0.2.11、qwen4-nariq)全部编译成 CUDA 12.9 / sm_60 二进制,
 用 llama-swap 在 8080 端口做单模型热切换(16 GB 显存一次只装一个模型);实测数据与
 所用模型 JSON 配置记录在根目录 README 的「我的实测」。
 
@@ -8,9 +8,9 @@ Tesla P100(sm_60)专用:把仓库里 4 个 Strata 引擎全部编译成 CUDA 12.
 
 | 组件 | 说明 |
 |---|---|
-| 构建阶段 | `nvidia/cuda:12.9.1-devel-ubuntu24.04`,编译 4 个引擎 + `strata-vision`(CPU)+ 共享 venv + llama-swap v286 |
+| 构建阶段 | `nvidia/cuda:12.9.1-devel-ubuntu24.04`,编译 5 个引擎(含 ncx:`.strata` v3.1 pack 运行时)+ 2 份 `strata-vision`(CPU,qwen4 / nemochonk 树各一)+ 共享 venv + llama-swap v286 |
 | 运行阶段 | `nvidia/cuda:12.9.1-runtime-ubuntu24.04` + python3,运行 llama-swap |
-| 引擎 | `nemochonk`(strata-nemochonk)、`qwen4`(build-q4lite-sm60)、`qwen38-0.2.11`(build-sm60)、`qwen4-nariq`(build-nariq-sm60) |
+| 引擎 | `nemochonk`(strata-nemochonk fork + **ncx**/build-ncx-sm60)、`qwen4`(build-q4lite-sm60)、`qwen38-0.2.11`(build-sm60)、`qwen4-nariq`(build-nariq-sm60) |
 | 为什么是 CUDA 12.x | CUDA 13 移除了 Pascal(sm_60)支持;P100 驱动最高支持到 R580 分支 |
 | 可移植性 | Strata 系引擎用 `STRATA_PORTABLE=ON`(AVX2 基线),在 i5-13500H 这类无 AVX512 的机器上也能跑;也方便在任意 CI runner 上构建 |
 
@@ -39,7 +39,7 @@ Tesla P100(sm_60)专用:把仓库里 4 个 Strata 引擎全部编译成 CUDA 12.
 
 ### 1. 构建或拉取镜像
 
-本地构建(首次约 2-4 小时,4 个 CUDA 引擎串行编译):
+本地构建(首次约 2-4 小时,5 个 CUDA 引擎串行编译):
 
 ```powershell
 docker build -t strata-p100 .
@@ -129,6 +129,7 @@ curl http://localhost:8080/v1/chat/completions \
 | `ista-looped` | qwen38-0.2.11 | ISTA IQ3_S looped | `looped-qwen38-iq3s/README.md` |
 | `nemochonk-q4` | nemochonk | NemoChonk Nano 95B UD-Q4_K_XL,256K 弹性上下文(图像输入见 FAQ 4) | `nemochonk-95b-ud-q4-k-xl/README.md` |
 | `nemochonk-q8` | nemochonk | 同上 UD-Q8_K_XL(图像输入见 FAQ 4) | `nemochonk-95b-ud-q8-k-xl/README.md` |
+| `nemochonk-ncx` | nemochonk(ncx) | NemoChonk Nano 95B A7B Preview,`.strata` v3.1 `Compact.strata`(38.2 GB),**32 GB 宿主机实测可用**;run JSON 在数据卷,看图加 `--vision`(见根 README「我的实测」) | 根 README「我的实测」 |
 
 未纳入默认配置的:`qwen38-nvfp4-gptq`(需要 qwen4 引擎的 `build-flashnext-sm60` 变体构建,
 flags 与 q4-lite 不同;如需要请在 Dockerfile 里追加该构建并在 `docker/llama-swap-config.yaml` 加条目)。
@@ -151,6 +152,7 @@ flags 与 q4-lite 不同;如需要请在 Dockerfile 里追加该构建并在 `do
 | `smart-iq3s` / `ista-looped` | ❌ | direct 只解除 PLE 锁;专家本体按设计驻留 RAM(同模型 Q4 版 77 GB 专家,仓库仅在 125 GiB 内存机器上实测) |
 | `qwen4-nariq` | ❌ | BF16 engram 41 GB 常驻;仓库自身条目要求 `STRATA_LAUNCH_MIN_AVAIL_GB=80` |
 | `nemochonk-q4` / `nemochonk-q8` | ❌ | 95B 专家驻留 RAM,q8 README 明确 64+ GiB(46+ GiB pinned) |
+| `nemochonk-ncx` | ✅ 实测可用 | `.strata` v3.1 Compact pack + ncx 引擎:experts 走 ncx 自己的 RAM 分层(pinned + pageable 溢出),~100 s 加载、32–34 tok/s;看图在 run JSON `args` 加 `--vision`(CPU 编码器,RAM keep 自动 2→5 GiB) |
 
 `direct` 的代价:新 prompt 的 PLE 行走 SSD(引擎自己的数据:RAM 常驻时 4K prompt 快 ~18%);
 已缓存的对话不受影响。进一步省内存的另一条官方建议:把 `--ple-gguf` 指向更小的 engram 文件。
@@ -189,7 +191,7 @@ run JSON 里写的是宿主路径,容器启动时 `docker/launch-engine.sh` 用
 1. **容器内 `nvidia-smi` 失败** → 安装 nvidia-container-toolkit 并配置 docker runtime;
 2. **卸载模型后显存仍显示占用(如 146 MiB)** → P100/驱动正常现象;启动等待阈值为 1500 MiB(`STRATA_GPU_FREE_MIB`);
 3. **引擎因内存不足启动失败** → 提高 `STRATA_LAUNCH_MIN_AVAIL_GB` 或加长等待(`STRATA_RAM_WAIT_MAX_S`);nariq 需要约 40 GB 空闲;
-4. **nemochonk 看图** → 镜像已编译 nemochonk 树自带的 CPU 视觉编码器(`strata-vision`,AVX2;路径规则把 run JSON 里的 `strata-vision-pixtral` 自动改写到镜像内);另需下载 `mmproj-F16.gguf`(3.3 GB,[HF 仓库](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF)根目录)放到 `<数据>/nemochonk-nano-95b/mmproj-F16.gguf`(run JSON 已写死该路径);qwen4/nariq/smart/looped 的 `strata-vision` 同样已编译;
+4. **nemochonk 看图** → 镜像已编译 nemochonk 树自带的 CPU 视觉编码器(`strata-vision`,AVX2;路径规则把 run JSON 里的 `strata-vision-pixtral` 自动改写到镜像内);另需下载 `mmproj-F16.gguf`(3.3 GB,[HF 仓库](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF)根目录)放到 `<数据>/nemochonk-nano-95b/mmproj-F16.gguf`(run JSON 已写死该路径);qwen4/nariq/smart/looped 的 `strata-vision` 同样已编译;`nemochonk-ncx` 条目看图**不走 mmproj**:run JSON `args` 加 `--vision <数据卷>/models/NemoChonk-Nano-95B-A7B-Preview-GGUF/NemoChonk-Nano-95B-A7B-Vision.strata`(ncx 自带 CPU 编码器;勿加顶层 `"vision"` 段),详见根 README「我的实测」;
 5. **第一次请求很慢** → 模型加载中(健康检查超时 900 s),`sendLoadingState: true` 会让前端显示加载状态;
 6. **开机预加载某个模型** → 编辑 `docker/llama-swap-config.yaml` 的 `hooks.on_startup.preload`(可挂载覆盖)。
 

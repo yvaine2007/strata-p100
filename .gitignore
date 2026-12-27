@@ -1,0 +1,4 @@
+# Python bytecode (import / py_compile leftovers); the image slim step also
+# strips __pycache__, this keeps them out of the repo.
+__pycache__/
+*.pyc
