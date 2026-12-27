@@ -33,6 +33,14 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      # Aliyun ACR mirror credentials (the same secrets sync-aliyun.yml uses).
+      # When any is unset, the Aliyun login/mirror steps skip themselves and
+      # only GHCR is pushed.
+      ALIYUN_REGISTRY: ${{ secrets.ALIYUN_REGISTRY }}
+      ALIYUN_NAMESPACE: ${{ secrets.ALIYUN_NAMESPACE }}
+      ALIYUN_USERNAME: ${{ secrets.ALIYUN_USERNAME }}
+      ALIYUN_PASSWORD: ${{ secrets.ALIYUN_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,6 +48,15 @@ jobs:
       - name: Compute image name (GHCR requires lowercase)
         id: meta
         run: echo "image=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/strata-p100" >> "$GITHUB_OUTPUT"
+
+      # Version tag = image build time in Beijing time, format YY.MMDD.HHMM
+      # (e.g. 26.1227.1640). Dots are valid inside a Docker tag.
+      - name: Compute version tag (Beijing time)
+        id: ver
+        run: |
+          TAG="$(TZ='Asia/Shanghai' date +'%y.%m%d.%H%M')"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Version tag: $TAG"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -52,6 +69,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Log in to Aliyun ACR
+        if: github.event_name == 'push' && env.ALIYUN_REGISTRY != '' && env.ALIYUN_NAMESPACE != ''
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ALIYUN_REGISTRY }}
+          username: ${{ env.ALIYUN_USERNAME }}
+          password: ${{ env.ALIYUN_PASSWORD }}
+
       # First build compiles all five CUDA engines (~2-4 h on a 4-core runner).
       # Later builds reuse the GHA layer cache and finish in minutes when
       # engine/ is unchanged. workflow_dispatch builds but does NOT push.
@@ -63,11 +88,39 @@ jobs:
           platforms: linux/amd64
           push: "${{ github.event_name == 'push' }}"
           # Aliyun ACR (personal) rejects OCI attestation manifests
-          # (application/vnd.oci.empty.v1+json); sync-aliyun.yml mirrors to it.
+          # (application/vnd.oci.empty.v1+json); the Mirror step below pulls the
+          # single-platform manifest to avoid them (sync-aliyun.yml can too).
           provenance: false
-          tags: ${{ steps.meta.outputs.image }}:latest
+          tags: |
+            ${{ steps.meta.outputs.image }}:latest
+            ${{ steps.meta.outputs.image }}:${{ steps.ver.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
             CUDA_VERSION=12.9.1
             LLAMA_SWAP_VERSION=286
+
+      # Mirror to Aliyun ACR so mainland-China pulls are fast and carry the same
+      # version tag. Pulls the single-platform (linux/amd64) manifest from GHCR,
+      # which skips any OCI attestation manifests Aliyun ACR (personal) rejects.
+      # latest and the version tag point at the same image for this build, so we
+      # pull once and tag twice. Skipped when the Aliyun secrets are not set.
+      - name: Mirror to Aliyun ACR (latest + version tag)
+        if: github.event_name == 'push' && env.ALIYUN_REGISTRY != '' && env.ALIYUN_NAMESPACE != ''
+        run: |
+          set -euo pipefail
+          SRC="${{ steps.meta.outputs.image }}"
+          DST="${ALIYUN_REGISTRY}/${ALIYUN_NAMESPACE}/strata-p100"
+          TAG="${{ steps.ver.outputs.tag }}"
+          docker pull --platform linux/amd64 "$SRC:latest"
+          docker tag "$SRC:latest" "$DST:latest"
+          docker tag "$SRC:latest" "$DST:$TAG"
+          docker push "$DST:latest"
+          docker push "$DST:$TAG"
+          {
+            echo "## Mirrored to Aliyun ACR"
+            echo '```'
+            echo "$DST:latest"
+            echo "$DST:$TAG"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
