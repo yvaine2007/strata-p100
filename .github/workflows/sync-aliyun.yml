@@ -17,15 +17,13 @@ name: Sync image to Aliyun ACR
 #   3. Actions -> "Sync image to Aliyun ACR" -> Run workflow (tag=latest) once,
 #      to mirror the current image.
 #
-# Afterwards :latest is mirrored automatically after every successful main-branch
-# image build (workflow_run trigger). For version tags (v1.0.1 etc.), run this
-# workflow manually with the tag as input. If the secrets are not configured the
-# job skips itself quietly.
+# The build workflow (build-image.yml) now pushes :latest and the build-time
+# version tag to Aliyun ACR directly, so this workflow is no longer triggered
+# automatically. Keep it for manual re-syncs: mirroring an older tag pushed by
+# release.yml (v1.0.0 etc.), or re-pushing after a failed mirror step. If the
+# secrets are not configured the job skips itself quietly.
 
 on:
-  workflow_run:
-    workflows: ["Build P100 Strata Docker image"]
-    types: [completed]
   workflow_dispatch:
     inputs:
       tag:
@@ -46,7 +44,6 @@ jobs:
     name: Mirror GHCR -> Aliyun ACR
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     env:
       SRC_IMAGE: ghcr.io/${{ github.repository_owner }}/strata-p100
       DST_REGISTRY: ${{ secrets.ALIYUN_REGISTRY }}

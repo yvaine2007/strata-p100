@@ -111,10 +111,10 @@ models:
   # layout and the --vision flag (ncx reads pictures in-process, no mmproj).
   nemochonk-ncx:
     name: "NemoChonk Nano 95B A7B Preview - Compact.strata on ncx (P100 sm_60)"
-    description: "vendored Strata v0.2.42 ncx runtime, .strata v3.1 Compact pack (38.2 GB). 32 GB host OK. Text chain field-verified; vision = add --vision <Vision.strata> to the run JSON args (CPU encoder on P100). Run JSON: /mnt/models/strata-data/run/nemochonk-ncx/nemochonk-ncx.json"
+    description: "vendored Strata v0.2.42 ncx runtime, .strata v3.1 Compact pack (38.2 GB). 32 GB host OK. Field-verified: text chain, in-process vision (--vision, CPU encoder on P100) and 64K ctx (--ctx 65536). Run JSON: /mnt/models/strata-data/run/nemochonk-ncx/nemochonk-ncx.json"
     cmd: /opt/strata/docker/launch-engine.sh nemochonk /mnt/models/strata-data/run/nemochonk-ncx/nemochonk-ncx.json ${PORT}
     capabilities:
-      context: 8192
+      context: 65536
     ttl: 0
 
   # ---------- my-json: Qwen3.8-Flash-Next variants (qwen38 engine) ----------

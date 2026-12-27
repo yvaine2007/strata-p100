@@ -12,7 +12,7 @@
 
 | 模型 | 量化 / 格式 | 显存占用 | 加载时间 | 生成速度 | 所用 run JSON / 改动 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `nemochonk-ncx`(NemoChonk-Nano-95B-A7B-Preview) | `.strata` v3.1 `Compact.strata`(38.15 GB,SHA256 `27d479070590101277acbeed0efdc0c525b0ee06bbc5b14d464e208560a60812`) | trunk + KV 驻留 P100 16 GB;experts 走 ncx RAM 分层(pinned ~2 GiB + pageable 溢出,按空闲 RAM 自适应) | ~100 s | **32–34 tok/s**(temp=1.0) | 数据卷 `run/nemochonk-ncx/nemochonk-ncx.json`(`--ctx 8192`;llama-swap 条目已固化进镜像) | expert cache 命中 82.8% / 91.3%;Reasoning 折叠、OpenAI + Anthropic 端点、干净退出均验证通过 |
+| `nemochonk-ncx`(NemoChonk-Nano-95B-A7B-Preview) | `.strata` v3.1 `Compact.strata`(38.15 GB,SHA256 `27d479070590101277acbeed0efdc0c525b0ee06bbc5b14d464e208560a60812`) | trunk + KV 驻留 P100 16 GB;experts 走 ncx RAM 分层(pinned ~2 GiB + pageable 溢出,按空闲 RAM 自适应) | ~100 s | **32–34 tok/s**(temp=1.0) | 数据卷 `run/nemochonk-ncx/nemochonk-ncx.json`(`--ctx 65536`、args 加 `--vision`;llama-swap 条目已固化进镜像) | expert cache 命中 82.8% / 91.3%;Reasoning 折叠、OpenAI + Anthropic 端点、干净退出、看图(in-process vision)与 64K 上下文均验证通过 |
 
 ### `nemochonk-ncx`:NemoChonk Nano 95B A7B Preview(`.strata` v3.1 + ncx 引擎)—— 32 GB 实测可跑
 
@@ -28,9 +28,9 @@
 - **部署**:run JSON 放数据卷 `run/nemochonk-ncx/nemochonk-ncx.json`(镜像更新不丢);
   llama-swap 条目 `nemochonk-ncx` 已固化进镜像(`docker/llama-swap-config.yaml`)。run JSON
   关键字段:`exe` → `/opt/strata/src/engine/nemochonk-0.2.42/build-ncx-sm60/ncx`、
-  `arch: "nemochonk"`、`args` 含 `--model <Compact.strata>` 与 `--ctx 8192`、`tokenizer` →
+  `arch: "nemochonk"`、`args` 含 `--model <Compact.strata>` 与 `--ctx 65536`、`tokenizer` →
   上面的 `tokenizer/` 目录、`sampling` temp 1.0 / top_p 1.0 / min_p 0.005(与 generation_config 一致)。
-- **看图(随本次镜像构建新增)**:run JSON 的 `args` 里加
+- **看图(in-process vision,实测通过)**:run JSON 的 `args` 里加
   `--vision /mnt/models/strata-data/models/NemoChonk-Nano-95B-A7B-Preview-GGUF/NemoChonk-Nano-95B-A7B-Vision.strata`。
   **不要**加顶层 `"vision"` 段(那会去拉起容器里不存在的独立编码器进程)。P100 上 vision
   编码器自动落 CPU(auto 模式需 ≥22 GiB 显存才上 GPU);ncx 会自动把 RAM keep 从 2 提到 5 GiB
@@ -38,13 +38,21 @@
   `/v1/models` 的 input_modalities 含 `image`、启动 stderr 有 `[ncx] vision encoder on CPU`。
   serve 侧的 [IMG] 网格展开补丁已进 vendored serve 树(`server.py` / `nemochonk_kind.py` /
   新增 `nemochonk_images.py`)。
-- **上下文**:当前 `--ctx 8192`。提升前先用纯计算的 plan 探测(服务器运行时可安全跑,不分配
-  显存):`/opt/strata/src/engine/nemochonk-0.2.42/build-ncx-sm60/ncx plan --model <Compact.strata>
-  --gpu-total-gib 16 --ctx 32768`,看输出 JSON 的预算;可行后同步改 run JSON 的 `--ctx` 与
-  llama-swap 条目的 `capabilities.context`。
+- **上下文**:`ncx plan` 探测(纯计算、不分配显存,服务器运行时可安全跑)显示 32K/64K 起始
+  显存均 15.625 GiB(KV elastic);64K 满载约 16.25 GiB 贴边但实测稳定。run JSON 已用
+  `--ctx 65536`,llama-swap 条目 `capabilities.context` 同步为 `65536`,64K 上下文实测通过。
 - **裸吞吐 / 自检参考**:`ncx run --model <pack> --ids <ids> --gen 32 --ctx 8192`(裸吞吐)、
   `ncx s5check --model <pack>`(编解码自检)、`ncx image --vision <Vision.strata> --image <png>
   --ids-file <f> --gen N`(单图;ids-file 里 [IMG]=10 占位数须等于网格数)。
+
+### my-json:Qwen3.8 / Qwen4 共 14 个条目 —— 全部实测加载正常
+
+把旧主机的 14 个 run JSON 转进数据卷(转换与验证脚本见 `my-json/README-转换说明.md`),
+`gyro-m-64k-mtp` 等 14 个 key 全部实测加载正常、drafter 无降级。**一个坑**:q38 条目 
+`--expert-profile` 指向的 `qwen38-data/expert-profile.bin`,若文件头不是 `STRP` 魔数,引擎直接
+硬退(`read_expert_profile: ... does not start with STRP`);此文件被 9 个 q38 key 共享,可从旧主机 
+`/opt/strata/terminal/data/expert-profile.bin` 拷贝,或在容器里用 
+`engine/qwen38-0.2.11/tools/make_profile.py --no-base --out <卷路径>` 重建——修一次救全部 9 个 q38 key。
 
 ## 上游原作者的环境与数据(历史参考)
 
