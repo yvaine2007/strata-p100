@@ -1,4 +1,4 @@
-# Strata / PolyStrata on one Tesla P100: settings, kernels and patches
+# Strata on one Tesla P100 (16 GB) + 32 GB RAM: Docker image, kernels and patches
 
 ## 我的测试环境(Docker 镜像,实测参考)
 
