@@ -117,6 +117,125 @@ models:
       context: 8192
     ttl: 0
 
+  # ---------- my-json: Qwen3.8-Flash-Next variants (qwen38 engine) ----------
+  # Converted from host run JSONs with my-json/convert.py (see my-json/README).
+  # The run JSONs live on the DATA VOLUME: copy my-json/docker/<key>.json to
+  # /mnt/models/strata-data/run/<key>/<key>.json (survives image updates).
+  # Drafters: MTP entries need mtp/rt/experts.bin on the volume; DFlash2
+  # entries need dflash2/*.pack -- a missing file degrades the start, see README.
+  gyro-m-64k-mtp:
+    name: "Gyro Gyro-M 64K + MTP (Qwen3.8-Flash-Next abliterated TQ2_0, qwen38)"
+    description: "my-json conversion. MTP drafter, mmap-experts, kv-resident 4096, 64K ctx. Run JSON: /mnt/models/strata-data/run/gyro-m-64k-mtp/gyro-m-64k-mtp.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen38 /mnt/models/strata-data/run/gyro-m-64k-mtp/gyro-m-64k-mtp.json ${PORT}
+    capabilities:
+      context: 65536
+    ttl: 0
+
+  gyro-s-100k-dflash2-w4:
+    name: "Gyro Gyro-S 100K + DFlash2 w4 (Qwen3.8-Flash-Next TQ1_0, qwen38)"
+    description: "my-json conversion. DFlash2 (spec 4, conf 0.5), kv-resident 28672, 100K ctx. Run JSON: /mnt/models/strata-data/run/gyro-s-100k-dflash2-w4/gyro-s-100k-dflash2-w4.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen38 /mnt/models/strata-data/run/gyro-s-100k-dflash2-w4/gyro-s-100k-dflash2-w4.json ${PORT}
+    capabilities:
+      context: 102400
+    ttl: 0
+
+  gyro-s-100k-mtp:
+    name: "Gyro Gyro-S 100K + MTP (Qwen3.8-Flash-Next TQ1_0, qwen38)"
+    description: "my-json conversion. MTP drafter, kv-resident 28672, 100K ctx. Run JSON: /mnt/models/strata-data/run/gyro-s-100k-mtp/gyro-s-100k-mtp.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen38 /mnt/models/strata-data/run/gyro-s-100k-mtp/gyro-s-100k-mtp.json ${PORT}
+    capabilities:
+      context: 102400
+    ttl: 0
+
+  gyro-s-100k-dflash2-w6-62:
+    name: "Gyro Gyro-S 100K + DFlash2 w6, 0.1.62 vintage (qwen38)"
+    description: "my-json conversion. DFlash2 (spec 6, conf 0.5), kv-resident 28672. Args identical to gyro-s-100k-dflash2-w6-69 after conversion; both kept for the record. Run JSON: /mnt/models/strata-data/run/gyro-s-100k-dflash2-w6-62/gyro-s-100k-dflash2-w6-62.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen38 /mnt/models/strata-data/run/gyro-s-100k-dflash2-w6-62/gyro-s-100k-dflash2-w6-62.json ${PORT}
+    capabilities:
+      context: 102400
+    ttl: 0
+
+  gyro-s-100k-dflash2-w6-69:
+    name: "Gyro Gyro-S 100K + DFlash2 w6, 0.1.69 vintage (qwen38)"
+    description: "my-json conversion. DFlash2 (spec 6, conf 0.5), kv-resident 28672, 100K ctx. Run JSON: /mnt/models/strata-data/run/gyro-s-100k-dflash2-w6-69/gyro-s-100k-dflash2-w6-69.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen38 /mnt/models/strata-data/run/gyro-s-100k-dflash2-w6-69/gyro-s-100k-dflash2-w6-69.json ${PORT}
+    capabilities:
+      context: 102400
+    ttl: 0
+
+  signal2-gyro-m-100k-mtp:
+    name: "Signal-2 Gyro-M 100K + MTP (TQ2_0, qwen38)"
+    description: "my-json conversion. MTP drafter, kv-resident 28672, 100K ctx. Run JSON: /mnt/models/strata-data/run/signal2-gyro-m-100k-mtp/signal2-gyro-m-100k-mtp.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen38 /mnt/models/strata-data/run/signal2-gyro-m-100k-mtp/signal2-gyro-m-100k-mtp.json ${PORT}
+    capabilities:
+      context: 102400
+    ttl: 0
+
+  signal2-gyro-s-100k-mtp-28672:
+    name: "Signal-2 Gyro-S 100K + MTP, kv-resident 28672 (TQ1_0, qwen38)"
+    description: "my-json conversion. Run JSON: /mnt/models/strata-data/run/signal2-gyro-s-100k-mtp-28672/signal2-gyro-s-100k-mtp-28672.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen38 /mnt/models/strata-data/run/signal2-gyro-s-100k-mtp-28672/signal2-gyro-s-100k-mtp-28672.json ${PORT}
+    capabilities:
+      context: 102400
+    ttl: 0
+
+  signal2-gyro-s-100k-mtp-16384:
+    name: "Signal-2 Gyro-S 100K + MTP, kv-resident 16384 (TQ1_0, qwen38)"
+    description: "my-json conversion. Run JSON: /mnt/models/strata-data/run/signal2-gyro-s-100k-mtp-16384/signal2-gyro-s-100k-mtp-16384.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen38 /mnt/models/strata-data/run/signal2-gyro-s-100k-mtp-16384/signal2-gyro-s-100k-mtp-16384.json ${PORT}
+    capabilities:
+      context: 102400
+    ttl: 0
+
+  signal2-gyro-s-100k-mtp-8912:
+    name: "Signal-2 Gyro-S 100K + MTP, kv-resident 8192 (TQ1_0, qwen38)"
+    description: "my-json conversion. Key says 8912 but the host args' --kv-resident is 8192 (kept as written). Run JSON: /mnt/models/strata-data/run/signal2-gyro-s-100k-mtp-8912/signal2-gyro-s-100k-mtp-8912.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen38 /mnt/models/strata-data/run/signal2-gyro-s-100k-mtp-8912/signal2-gyro-s-100k-mtp-8912.json ${PORT}
+    capabilities:
+      context: 102400
+    ttl: 0
+
+  # ---------- my-json: Qwen4-35B-A3B variants (qwen4 engine, q4-lite build) ----------
+  qwen4-ap-q4kxl-dflash2:
+    name: "Qwen4-35B-A3B AP Q4_K_XL-fast + DFlash2 w6 (qwen4 engine)"
+    description: "my-json conversion. DFlash2 (spec 6, conf 0.35, tap block-input), 128K ctx. Same dflash2 pack as qwen4-q4kxl. Run JSON: /mnt/models/strata-data/run/qwen4-ap-q4kxl-dflash2/qwen4-ap-q4kxl-dflash2.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen4 /mnt/models/strata-data/run/qwen4-ap-q4kxl-dflash2/qwen4-ap-q4kxl-dflash2.json ${PORT}
+    capabilities:
+      context: 131072
+    ttl: 0
+
+  qwen4-gyro-l-dflash2:
+    name: "Qwen4-35B-A3B Gyro-L + DFlash2 w4 (qwen4 engine)"
+    description: "my-json conversion. DFlash2 (spec 4, conf 0.5, tap block-input), 128K ctx. Run JSON: /mnt/models/strata-data/run/qwen4-gyro-l-dflash2/qwen4-gyro-l-dflash2.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen4 /mnt/models/strata-data/run/qwen4-gyro-l-dflash2/qwen4-gyro-l-dflash2.json ${PORT}
+    capabilities:
+      context: 131072
+    ttl: 0
+
+  qwen4-gyro-l-mtp:
+    name: "Qwen4-35B-A3B Gyro-L + MTP w3 (qwen4 engine)"
+    description: "my-json conversion. MTP drafter (--mtp-q4 all, hnorm stream), 128K ctx. Run JSON: /mnt/models/strata-data/run/qwen4-gyro-l-mtp/qwen4-gyro-l-mtp.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen4 /mnt/models/strata-data/run/qwen4-gyro-l-mtp/qwen4-gyro-l-mtp.json ${PORT}
+    capabilities:
+      context: 131072
+    ttl: 0
+
+  qwen4-gyro-m-dflash2:
+    name: "Qwen4-35B-A3B Gyro-M + DFlash2 w6 (qwen4 engine)"
+    description: "my-json conversion. DFlash2 (spec 6, conf 0.35, tap block-input), 128K ctx. Run JSON: /mnt/models/strata-data/run/qwen4-gyro-m-dflash2/qwen4-gyro-m-dflash2.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen4 /mnt/models/strata-data/run/qwen4-gyro-m-dflash2/qwen4-gyro-m-dflash2.json ${PORT}
+    capabilities:
+      context: 131072
+    ttl: 0
+
+  qwen4-gyro-m-mtp:
+    name: "Qwen4-35B-A3B Gyro-M + MTP w3 (qwen4 engine)"
+    description: "my-json conversion. MTP drafter (--mtp-q4 all, hnorm stream), 128K ctx. Run JSON: /mnt/models/strata-data/run/qwen4-gyro-m-mtp/qwen4-gyro-m-mtp.json"
+    cmd: /opt/strata/docker/launch-engine.sh qwen4 /mnt/models/strata-data/run/qwen4-gyro-m-mtp/qwen4-gyro-m-mtp.json ${PORT}
+    capabilities:
+      context: 131072
+    ttl: 0
+
 # Model(s) to load when the server starts. Empty = nothing preloaded; the first
 # API request loads its model. Example:
 # hooks:
