@@ -76,9 +76,18 @@ host link 2.6 GB/s),但可用且质量有保障。
   显存均 15.625 GiB),65536 与 `nemochonk-ncx` 一致。不放心可先跑
   `ncx plan --model <Gyro-S.gguf> --ctx 65536` 探测(纯计算、不分配显存,服务器运行时可安全跑)
   再定;JSON 在卷上,改完重启生效。
-- **看图未测**:mmproj 是 `mmproj-Nano-95B-A7B-F16.gguf`(3.11 GiB),未下载。要试看图在 `args`
-  加 `--vision <mmproj 路径>`(ncx 自带编码器),**不要**加顶层 `"vision"` 段(那会去拉起容器里
-  不存在的独立编码器进程)。
+- **看图(机制已查明,Gyro-S 未实测)**:ncx 的 `--vision` 只认 **`.strata` Vision pack**,
+  **不认 GGUF mmproj**——`NcxVision::load()` 经 `ncx::Pack::open()` 打开并要求张量
+  `vision_encoder.patch_conv.weight`,GGUF 没这张量会直接报 "not a Vision pack";官方仓库那个
+  `mmproj-Nano-95B-A7B-F16.gguf`(3.11 GiB)是 `strata-nemochonk` 二进制(`--mmproj`)吃的,那个
+  二进制跑不了 trellis Gyro-S。正确文件 = `NemoChonk-Nano-95B-A7B-Vision.strata`(1.74 GiB,**NAS
+  已有**——`nemochonk-ncx` 看图用的同一个,在 `models/NemoChonk-Nano-95B-A7B-Preview-GGUF/` 下)。
+  Gyro-S 同基座,3072 维 Pixtral 编码器,理论通用但**未实测**;要试在 `args` 加
+  `--vision <该 Vision.strata 路径>` 后重启。注意 P100 < 22 GiB 时 vision 走 CPU(占 ~1.7 GiB host
+  RAM),Gyro-S 已 pinned 18.38 GiB,32 GB 主机偏紧(引擎在 vision_loaded_cpu 时会自适应少 pin
+  experts)。生效信号:启动 stderr 有 `[ncx] vision encoder on CPU`、`/v1/models` 的 input_modalities
+  含 `image`;没加 `--vision` 时 serve 报 `images_not_enabled`。**不要**加顶层 `"vision"` 段(那会去
+  拉起容器里不存在的独立编码器进程)。
 - **MTP 不支持**:Gyro-S 无 MTP(官方仓库的 mtp-Q6_K 是 Gyro-M 的),run JSON 无 MTP 参数。
 
 ### my-json:Qwen3.8 / Qwen4 共 14 个条目 —— 全部实测加载正常
