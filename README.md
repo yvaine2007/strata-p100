@@ -90,6 +90,42 @@ host link 2.6 GB/s),但可用且质量有保障。
   拉起容器里不存在的独立编码器进程)。
 - **MTP 不支持**:Gyro-S 无 MTP(官方仓库的 mtp-Q6_K 是 Gyro-M 的),run JSON 无 MTP 参数。
 
+### 引擎辨析:`strata-nemochonk` / `ncx` / `ncsy`—— 名字相同,能力不同
+
+上一节说 fork 是 trellis 的唯一运行时,这里把「为什么光看名字靠不住」讲透。
+`engine/nemochonk-gyro1` 树里并存**三套**引擎代码,而 `strata-nemochonk` 这个产物名跨
+backend 指代不同二进制:
+
+| backend | 产物名 `strata-nemochonk` 实际是 | 跑 trellis 的二进制 |
+| --- | --- | --- |
+| CUDA(本仓库 P100) | `nc_main.cpp`(原生 safetensors/GGUF,吃 `--mmproj`) | `ncx`(不改名,独立产物) |
+| HIP(AMD) | `ncx` 改名顶上(`nc_main.cpp` 降为 `strata-nemochonk-pr`) | `ncx` |
+| SYCL(Intel) | `ncsy` 改名顶上 | `ncsy` |
+
+改名出处:HIP lane `hip/CMakeLists.txt` L147-149(`set_target_properties(ncx OUTPUT_NAME
+strata-nemochonk)` + 原 `strata-nemochonk` 改 `-pr`),SYCL lane `sycl/ncsy/CMakeLists.txt`
+L47-48;**CUDA lane 不改名**(`src/nemochonk/CMakeLists.txt` L178 `strata-nemochonk` =
+`nc_main.cpp`、L219 `ncx` 独立)。这套命名在 agentionai fork 与上游 Niko1221/Strata
+(main / v0.2.44)**逐字相同**——名字层面区分不了「能不能跑 Gyro」。真正的分界在 ncx 源码:
+
+- **gyro1 fork 的 `ncx` 有 trellis**:`DC_TQ2_T=49 / DC_TQK6=50 / DC_TQK7=51`(GGUF 类型
+  144/145/146)与 TQP5..7、`is_trellis_code()`、`agention.trellis.state_bits` 解析与校验
+  (`ncx/ncx_pack.cpp` L634、L679-680)、`prism.hadamard` 块旋转;解码内核铺满
+  `ncx_iq_experts.cuh` / `ncx_iq_trunk.cuh` / `ncx_kernels.cu` / `ncx_hip_iq.cuh`。
+- **上游 main / v0.2.44 的 `ncx` 没有**:codec 自述「Cleanroom GGUF IQ*/Q4_K/Q8_0
+  (GSQ-RCO)」,DC_ 枚举到 `DC_R4_IQ1_16=46` 为止,无 `DC_TQ*`、无 `is_trellis_code`;
+  `ncx_pack.cpp` 的类型尺寸 switch 无 `C_TQ*`(default 返回 0),喂 144/145/146 直接加载
+  失败。对上游 ncx 全部源码做大小写不敏感 grep `trellis|state_bits|agention|DC_TQ|C_TQ`
+  **零命中**(v0.2.44 tag 同样零命中;阳性对照:同一套 grep 在 gyro1 命中 82 处)。
+
+**结论**:HF 卡片那句「Gyro runs with `strata-nemochonk` engine」指的是 **agentionai 自己
+带 trellis 的运行时**——AMD/Intel 上它经改名恰好就叫 `strata-nemochonk`,CUDA 上同名产物
+是 `ncx`。纯上游 v0.2.44/main 任何 lane 都**开箱跑不了 Gyro-S**(只能跑标准 NemoChonk
+GGUF / `.strata` pack)。本仓库 P100 是 CUDA lane,跑 Gyro-S 的是 `Dockerfile` 以
+`--target ncx` 编出的 `engine/nemochonk-gyro1/build-ncx-sm60/ncx`,不是 `strata-nemochonk`。
+日后想跟上游 0.2.44:不能直接换二进制,需把 gyro1 的 trellis 补丁(`ncx_iq_*.cuh` 的 TQ
+分支 + `ncx_pack.cpp` 的 state_bits/prism 解析)rebase 上去。
+
 ### my-json:Qwen3.8 / Qwen4 共 14 个条目 —— 全部实测加载正常
 
 把旧主机的 14 个 run JSON 转进数据卷(转换与验证脚本见 `my-json/README-转换说明.md`),
