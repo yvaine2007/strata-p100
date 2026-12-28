@@ -117,6 +117,21 @@ models:
       context: 65536
     ttl: 0
 
+  # ---------- nemochonk-gyro-s (agentionai Strata v0.2.40-gyro1 fork tree) ----------
+  # The ONLY runtime for trellis-quantized Gyro GGUF packs (TQ2_T/TQK6/TQK7/TQP5..7).
+  # engine/nemochonk-gyro1, build-ncx-sm60. Field-verified on the P100 box 2026-12-28:
+  # 21.6 GiB pack, ~75 s load, ~12 tok/s decode (CPU experts auto-enable; 32 GB host OK).
+  # Experimental / backup entry. Run JSON lives on the DATA VOLUME (survives image
+  # updates); seed: my-json/docker/nemochonk-gyro-s.json. No --vision (mmproj not
+  # downloaded/tested yet) and no MTP (Gyro-S does not support it).
+  nemochonk-gyro-s:
+    name: "NemoChonk Nano 95B A7B Gyro-S - trellis GGUF on ncx (P100 sm_60)"
+    description: "vendored agentionai/Strata v0.2.40-gyro1 ncx runtime, NemoChonk-Nano-95B-A7B-Gyro-S.gguf trellis pack (21.6 GiB). 32 GB host OK. Field-verified 2026-12-28: ~75 s load, ~12 tok/s decode. Run JSON: /mnt/models/strata-data/run/nemochonk-gyro-s/nemochonk-gyro-s.json"
+    cmd: /opt/strata/docker/launch-engine.sh nemochonk /mnt/models/strata-data/run/nemochonk-gyro-s/nemochonk-gyro-s.json ${PORT}
+    capabilities:
+      context: 65536
+    ttl: 0
+
   # ---------- my-json: Qwen3.8-Flash-Next variants (qwen38 engine) ----------
   # Converted from host run JSONs with my-json/convert.py (see my-json/README).
   # The run JSONs live on the DATA VOLUME: copy my-json/docker/<key>.json to

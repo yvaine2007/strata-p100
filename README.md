@@ -13,6 +13,7 @@
 | 模型 | 量化 / 格式 | 显存占用 | 加载时间 | 生成速度 | 所用 run JSON / 改动 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `nemochonk-ncx`(NemoChonk-Nano-95B-A7B-Preview) | `.strata` v3.1 `Compact.strata`(38.15 GB,SHA256 `27d479070590101277acbeed0efdc0c525b0ee06bbc5b14d464e208560a60812`) | trunk + KV 驻留 P100 16 GB;experts 走 ncx RAM 分层(pinned ~2 GiB + pageable 溢出,按空闲 RAM 自适应) | ~100 s | **32–34 tok/s**(temp=1.0) | 数据卷 `run/nemochonk-ncx/nemochonk-ncx.json`(`--ctx 65536`、args 加 `--vision`;llama-swap 条目已固化进镜像) | expert cache 命中 82.8% / 91.3%;Reasoning 折叠、OpenAI + Anthropic 端点、干净退出、看图(in-process vision)与 64K 上下文均验证通过 |
+| `nemochonk-gyro-s`(NemoChonk-Nano-95B-A7B-Gyro-S) | trellis GGUF `NemoChonk-Nano-95B-A7B-Gyro-S.gguf`(21.61 GiB,TQ2_T/TQK6/TQK7/TQP5..7) | trunk + KV 驻留 P100 16 GB(实占 15.54 GiB / PLAN 15.89);experts 62% VRAM(9007/14336 热槽)+ CPU experts 自动启用(host link 2.6 GB/s,8 线程 AVX2),pinned 18.38 GiB | ~75 s | **~12 tok/s**(temp=1.0) | 数据卷 `run/nemochonk-gyro-s/nemochonk-gyro-s.json`(`--ctx 65536`;种子 `my-json/docker/`;llama-swap 条目已固化进镜像) | 质量 3/3(纠缠解释/五言绝句/17×23);比 Compact 慢 ~3 倍;实验/备用条目 |
 
 ### `nemochonk-ncx`:NemoChonk Nano 95B A7B Preview(`.strata` v3.1 + ncx 引擎)—— 32 GB 实测可跑
 
@@ -44,6 +45,41 @@
 - **裸吞吐 / 自检参考**:`ncx run --model <pack> --ids <ids> --gen 32 --ctx 8192`(裸吞吐)、
   `ncx s5check --model <pack>`(编解码自检)、`ncx image --vision <Vision.strata> --image <png>
   --ids-file <f> --gen N`(单图;ids-file 里 [IMG]=10 占位数须等于网格数)。
+
+### `nemochonk-gyro-s`:NemoChonk Nano 95B A7B Gyro-S(trellis GGUF + ncx 引擎)—— 实验/备用,32 GB 实测可跑
+
+**trellis 量化 Gyro GGUF 包的唯一运行时**是 vendored
+**agentionai/Strata v0.2.40-gyro1** fork(`engine/nemochonk-gyro1`,CI 编出
+`build-ncx-sm60/ncx`;引擎版本串 0.1.92)——`nemochonk-0.2.42` 树没有
+TQ2_T/TQK6/TQK7/TQP5..7 编解码器。此条目定位**实验/备用**:比 `nemochonk-ncx`
+(Compact)慢 ~3 倍(sm_60 无 DP4A 走 FP32 路径 + experts 仅 62% VRAM 驻留 +
+host link 2.6 GB/s),但可用且质量有保障。
+
+- **模型文件**(需手动放置,数据卷 `models/NemoChonk-Nano-95B-A7B-Gyro-GGUF/`):
+  `NemoChonk-Nano-95B-A7B-Gyro-S.gguf`(23,206,001,120 B ≈ 21.61 GiB,逐字节校验过)。
+  当前在 `gyro-test/models/`,部署前挪到永久路径:`mkdir -p
+  /mnt/models/strata-data/models/NemoChonk-Nano-95B-A7B-Gyro-GGUF && mv <旧路径> <新目录>/`。
+  tokenizer 复用 `models/NemoChonk-Nano-95B-A7B-Preview-GGUF/tokenizer/`(Phase 0 已验证通用)。
+- **部署**:run JSON 放数据卷 `run/nemochonk-gyro-s/nemochonk-gyro-s.json`(镜像更新不丢);
+  种子在 `my-json/docker/nemochonk-gyro-s.json`(`mkdir -p run/nemochonk-gyro-s` 后拷过去);
+  llama-swap 条目 `nemochonk-gyro-s` 已固化进镜像。run JSON 关键字段:`exe`/`cwd` →
+  `/opt/strata/src/engine/nemochonk-gyro1/build-ncx-sm60`、`arch: "nemochonk"`、`args` 为
+  `--model <Gyro-S.gguf>` + `--ctx 65536`、`sampling` temp 1.0 / top_p 1.0 / min_p 0.005。
+- **Phase 0 实测(2026-12-28,P100 + 32 GB)**:加载 75.1 s;PLAN 15.51/15.89 GiB
+  (trunk 2.69 + 专家池 8879 热槽 11.42 + scratch);VRAM 实占 15.54 GiB、pinned 18.38 GiB;
+  `vram_experts=9007/14336`(62%);host link 2.6 GB/s → CPU experts 自动启用(8 线程 AVX2,
+  2 次 miss 后 promote);elastic KV ON(granule 2.0 MiB,kv=bf16);decode **12.0/12.1 tok/s**、
+  prefill 18.9–39.5;mtp=0、vocab=262144、prefix_cache=1、spec decode on。
+- **质量 3/3**:量子纠缠解释(连贯中文,finish=stop)、五言绝句(「秋风扫落叶,霜月照寒潭。
+  雁声过南浦,人归望故山。」格律全对)、17×23=391 ✓。ids 以 `[1,3,...]` 开头证实模板正确。
+- **`--ctx 65536` 依据**:Phase 0 只测了 4096。ncx KV 是 elastic 的(Compact 32K/64K 起始
+  显存均 15.625 GiB),65536 与 `nemochonk-ncx` 一致。不放心可先跑
+  `ncx plan --model <Gyro-S.gguf> --ctx 65536` 探测(纯计算、不分配显存,服务器运行时可安全跑)
+  再定;JSON 在卷上,改完重启生效。
+- **看图未测**:mmproj 是 `mmproj-Nano-95B-A7B-F16.gguf`(3.11 GiB),未下载。要试看图在 `args`
+  加 `--vision <mmproj 路径>`(ncx 自带编码器),**不要**加顶层 `"vision"` 段(那会去拉起容器里
+  不存在的独立编码器进程)。
+- **MTP 不支持**:Gyro-S 无 MTP(官方仓库的 mtp-Q6_K 是 Gyro-M 的),run JSON 无 MTP 参数。
 
 ### my-json:Qwen3.8 / Qwen4 共 14 个条目 —— 全部实测加载正常
 

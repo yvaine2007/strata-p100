@@ -84,6 +84,22 @@ RUN cmake -S src/engine/nemochonk-0.2.42/src/nemochonk \
  && cmake --build src/engine/nemochonk-0.2.42/build-ncx-sm60 \
       --target ncx -j "$(nproc)"
 
+# --- nemochonk-gyro1 (agentionai/Strata v0.2.40-gyro1 fork tree, engine/nemochonk-gyro1):
+#     the ONLY runtime for the trellis-quantized Gyro GGUF packs (TQ2_T / TQK6 / TQK7 /
+#     TQP5..7 codecs, decoded in ncx_iq_codec.cuh). Same ncx target and the same sm_60
+#     trick as the 0.2.42 step above: CMAKE_CUDA_ARCHITECTURES=60 marks the arch user-set,
+#     which skips the auto multi-SM list; ncx_arch.hpp then picks the PASCAL_SM60 path
+#     (no DP4A on sm_60 -> FP32 cuBLAS prefill + float expert path). Field-verified on the
+#     P100 box 2026-12-28: the 21.6 GiB Gyro-S pack loads in ~75 s and decodes at ~12
+#     tok/s (CPU experts auto-enable over the 2.6 GB/s host link). Engine-internal version
+#     string is 0.1.92 (fork CMakeLists project(strata VERSION 0.1.92)). ---
+RUN cmake -S src/engine/nemochonk-gyro1/src/nemochonk \
+      -B src/engine/nemochonk-gyro1/build-ncx-sm60 -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_CUDA_ARCHITECTURES=60 \
+ && cmake --build src/engine/nemochonk-gyro1/build-ncx-sm60 \
+      --target ncx -j "$(nproc)"
+
 # --- qwen4 (Strata q4-lite): flags per "qwen4 35b a3b patches/build-flags.txt",
 #     the exact CMakeCache of the machine that produced the benchmarks.
 #     STRATA_ENABLE_CUDA is the switch that defines the `strata` server target
