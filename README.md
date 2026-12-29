@@ -41,6 +41,44 @@
 - **软件:** Ubuntu 宿主机 + Docker / nvidia-container-toolkit;镜像内 CUDA 12.9 / Ubuntu 24.04
 - **服务:** `ghcr.io/yvaine2007/strata-p100` 镜像,llama-swap 单模型热切换(用法见 `docker/README-Docker.md`)
 
+## 已支持运行的模型(P100 sm_60 + 32 GB DDR4-2400 + i5-13500H)
+
+以下模型都在本仓库构建的镜像上、于上述硬件环境中跑通。**体积单位**:Qwen4 一组是 GiB,NemoChonk 与 Signal-2 两组是十进制 GB。
+
+### 1. Qwen4-35B-A3B(agentionai 系列)
+
+| 文件 | 大小 | 说明 |
+| --- | --- | --- |
+| `Qwen4-35B-A3B-Gyro-L-noPLE.gguf` | 15.73 GiB | Gyro-L 权重;需配合 n-gram 表加载 |
+| `Qwen4-35B-A3B-Gyro-M-noPLE.gguf` | 11.36 GiB | Gyro-M 权重,体积更小;需配合相同的 n-gram 表加载 |
+| `Qwen4-35B-A3B-Gyro-L-fast-noPLE.gguf` | 15.01 GiB | Gyro-L 权重,解码更快的版本;使用相同的 n-gram 表 |
+| `Qwen4-35B-A3B-Gyro-M-fast-noPLE.gguf` | 10.64 GiB | Gyro-M 权重,解码更快的版本;使用相同的 n-gram 表 |
+| `Qwen4-35B-A3B-Q8_0-PLE.gguf` | 20.27 GiB | n-gram(PLE)表 |
+| `Qwen4-35B-A3B-AP-Q4_K_XL.gguf` | 41.78 GiB | AP 权重,体积更小,单文件已包含全部 n-gram 表内容 |
+| `Qwen4-35B-A3B-AP-Q4_K_XL-noPLE.gguf` | 21.51 GiB | AP 权重,不含表;需配合表加载 |
+| `Qwen4-35B-A3B-AP-Q4_K_XL-fast-noPLE.gguf` | 21.09 GiB | AP 权重,解码更快、体积略小;需配合 n-gram 表加载 |
+| `Qwen4-35B-A3B-AP-Q3_K_XL-fast-noPLE.gguf` | 17.97 GiB | AP 权重,最小的文件、解码快;需配合 n-gram 表加载 |
+
+以上均支持**看图**与 **MTP/Dflash2**。
+
+### 2. NemoChonk-Nano-95B-A7B-Preview-Gyro
+
+| 文件 | 大小 | 说明 |
+| --- | --- | --- |
+| `NemoChonk-Nano-95B-A7B-Gyro-M-Fast.gguf` | 27.4 GB | Gyro-M 权重,最接近原始模型 |
+| `NemoChonk-Nano-95B-A7B-Gyro-S.gguf` | 23.2 GB | Gyro-S 权重,体积更小,适合显存紧张的场景 |
+
+以上均支持**看图**。
+
+### 3. Signal-2-Flash-Next-Gyro
+
+| 档位 | 文件 | 大小 |
+| --- | --- | --- |
+| Signal 2 Gyro-S | `Signal-2-Flash-Next-Gyro-S-TQ1_0-noPLE.gguf` | 30.7 GB |
+| Signal 2 Gyro-M | `Signal-2-Flash-Next-Gyro-M-TQ2_0-noPLE.gguf` | 37.6 GB |
+
+以上均支持**看图**与 **MTP/Dflash2**。
+
 ## 我的实测
 
 | 模型 | 量化 / 格式 | 显存占用 | 加载时间 | 生成速度 | 所用 run JSON / 改动 | 备注 |
