@@ -137,31 +137,11 @@ GGUF / `.strata` pack)。本仓库 P100 是 CUDA lane,跑 Gyro-S 的是 `Dockerf
 
 ## 上游原作者的环境与数据(历史参考)
 
-> 以下配置与速度来自上游原作者的机器(**Xeon E5-2697 v3 + 125 GiB 内存**)。32 GB
-> 宿主机上大部分条目跑不动——可行性对照见 `docker/README-Docker.md` 的「32 GB 内存
-> 宿主机的可行性」。
-
-Everything here was measured on one machine:
-- **GPU:** Tesla P100-PCIE-16GB (GP100, sm_60: no dp4a, no tensor cores). A GTX 750 Ti in the same box is display only.
-- **CPU and RAM:** Xeon E5-2697 v3 (14 cores), 125 GiB RAM.
-- **Software:** Ubuntu 24.04, CUDA 12.9.
-- **Serving:** the models are served one at a time through llama-swap.
-
-There are nine setups (Strata setups built on top of [Niko1221/Strata](https://github.com/Niko1221/Strata) — full credit to Niko for the Strata engine and Qwen4 `q4_lite` support, and [RubenTorney/Strata](https://github.com/RubenTorney/Strata) for NemoChonk support). Self-contained, pre-patched source snapshots for NemoChonk and Qwen are now also vendored under [`engine/`](engine/README.md) so builds no longer depend on upstream commits staying available (Inkling support is dropped from `engine/`, while `inkling2/` is kept as-is).
-
-| Folder | Model | Engine | Speed on this machine |
-| --- | --- | --- | --- |
-| `nemochonk-95b-ud-q4-k-xl/` | **Mistral 5 NemoChonk Nano 95B `UD-Q4_K_XL`** (Unsloth `UD-Q4_K_XL` + `Q8_0` MTP + `mmproj-F16` Pixtral CPU vision) | Strata `feat/nemochonk-nano-95b` + lossless `Q8_0`->`Q8_P` repack, `sm_60` `HFMA2`+`PRMT` `Q8_P`/`Q4_P` GEMV, opt-in `STRATA_NC_TRUNK_Q4=2` (edge/output/indexer/latent/MTP protected at `Q8_P`/`F16`), `BLK_CHUNK=2` AVX2 Phase 5, `--cpu-threads 16`, 128K draft shortlist, 256K Elastic VMM (`123/512` VRAM slots = `24.0%`) | **65.6–77.6 tok/s decode** (`temp=1.0`, `70.9–86.4%` MTP accept), **598–613 tok/s prefill** (`pp=2048`) |
-| `nemochonk-95b-ud-q8-k-xl/` | **Mistral 5 NemoChonk Nano 95B `UD-Q8_K_XL`** (Unsloth `UD-Q8_K_XL` + `Q8_0` MTP + `mmproj-F16` Pixtral CPU vision) | Strata `feat/nemochonk-nano-95b` (`a4ef6f0`) + `sm_60` `dp4a` / `cublasHgemm` FP16 trunk, `R=2` FP16 GEMV, grouped MXFP4 (`cnt=1..4,8`), scratch aliasing, pinned zero-copy 3-slot cold staging & `PromoWorker`, AVX2 2-row Q8 MXFP4, lossless sampled MTP + GPU `min_p` compaction, `STRATA_NC_OUTPUT_Q8=1`, 256K Elastic CUDA VMM (`--elastic 1 --kv-init 4096`) | **50.76 tok/s decode** (`temp=1.0` OpenCode coding, 73.0% MTP) / **49.15 tok/s** (16K gen, 87.4% MTP), **534–582 tok/s long prefill** (up from **27 tok/s decode** / **180 tok/s prefill**) |
-| `qwen4-q6k-and-qwen38-nvfp4/` | **Dec 8–16 Updates: Qwen4-35B-A3B `QUASAR-QAT Q6_K` + Qwen3.8-Flash-Next `NVFP4-GPTQ`** (DFlash2 / Dec 7 MTP + BF16 PLE + CPU vision) | Strata `0.2.25` (`q4_lite` & `flash_next`) + Mapping-B `LDG.128` `Q6_K`, `sm_60` `NVFP4` XMAD, L1D 2-row AVX2 `NVFP4` & `Q6_K`/`Q4_K`/`Q5_1`, `G=12` `HFMA2` decode attn, `LR=320` `HFMA2` `HC_Q8`, `Q8_0` `HFMA2` GEMV, `STRATA_MTP_PENALTY`, `STRATA_ZERO_ATTN_HEADS` | **Qwen4 `Q6_K`: 121.6 tok/s greedy avg (130.7 med, 139.6 max) / 116.4 tok/s sampled avg**, **1,075–1,179 tok/s pp**; **Qwen3.8 `NVFP4-GPTQ`: 55.6 tok/s avg (58.9 med, 66.6 max)**, **450–534 tok/s pp** |
-| `qwen38-strata-0.2.11-dec11/` | **Dec 8–11 Updates: Qwen3.8-Flash-Next on Strata 0.2.11** | Strata `0.2.11` + `STRATA_Q6_INPLACE=1` (`539 GB/s` `Q6_K` `LDG.128`), `LR=320` `HFMA2` `HC_Q8`, `STRATA_DF2_SPEC_PROB=1` + Viterbi + penalties, `STRATA_L2_PF=1` | Incremental `-p1` & full patches over `looped-qwen38-iq3s/` / pristine `0.2.11` |
-| `qwen4 35b a3b patches/` | **Qwen4-35B-A3B `UD-Q4_K_XL`, `UD-Q6_K_XL`, & `Q8_0`** (Unsloth + Engram in RAM + Dec 7 Unsloth MTP `IQ4_NL` or RadixArk DFlash2 + CPU vision) | Strata `0.2.25` (`q4_lite`) + custom `sm_60` XMAD/HFMA2, `Q8_0` in-place, `HFMA2` FlashDecoding int8 attn, & AVX2 `Q6_K`/`Q8_0` kernels | **Q4/Q6: 108–109 tok/s avg**, **Q8 + Dec 7 MTP: ~103–119 tok/s short/code & ~95–96 tok/s sustained at 64K–128K ctx**, **1,125–1,186 tok/s long prompt** (256K ctx) |
-| `qwen4-35b-a3b-nariq/` | **Qwen4-35B-A3B NariQ trellis** (nari-labs `2p50-vram-p1-no-ple`, 100% VRAM experts + `IQ4_NL` dense + Dec 7 MTP + BF16 engram in RAM + CPU vision) | Strata `qwen4-p100` (`c84775f`) + all-VRAM `LDG.128` `Q3_NL_256` MoE engine (PRMT/XMAD verify, warp-LUT FP16 dequant + 8-stream HGEMM prefill, region-tail workspace), deferred IQ4_NL head packing, `--prefill 4096` | **130.4–179.7 tok/s greedy (154.5 avg) / 125.2–187.6 sampled (156.0 avg)**, **1229–1234 tok/s long prefill** (256K ctx) |
-| `inkling2/` | Inkling-2-Mini, ISTA-DASLab GSQ-RCO IQ3_S (+ DFlash 2) | PolyStrata fork + P100 kernels & FP16 prefill | 55–80 tok/s decode, 378–532 tok/s prompt reading (5.6K–90K) |
-| `smart-iq3s/` | Swift 1.5 Qwen3.8-Flash-Next IQ3_S_G8 (UkisAI GSQ-RCO) & UD-Q5_K_XL | Strata 0.2.11 + sm_60 kernels | ~46–80 tok/s decode (62.3 median across tasks with DFlash 2), ~660 tok/s prompt |
-| `looped-qwen38-iq3s/` | **Looped-Qwen3.8-Flash-Next (`T=2`)** IQ3_S (ISTA-DASLab GSQ-RCO + `alesha-pro` 268 MB adapter + DFlash 2) | Strata 0.2.11 + custom `sm_60` FP16 loop kernels | 33.2–51.5 tok/s decode (40.8 median / 41.6 avg), ~410–414 tok/s prompt (10K–18K) |
-
-`llama-swap-config.yaml` is the whole llama-swap config these are served from (`smart`, `smart-ista`, `smart-q5`, `smart-abliterated`, `inkling`, `qwen4`, `qwen4-q6`, and `qwen4-q8`). The API key is not in it: it is read from the environment (`${env.STRATA_KEY}`). See `qwen4-q6k-and-qwen38-nvfp4/llama-swap/qwen4-qwen38-entry.yaml` for the newer `qwen3.8-fn-nvfp4` and `qwen4-q6-k` entries.
+> 上游原作者的完整环境配置、九条目实测速度与 llama-swap 配置收录于其仓库,供配置时对照参考:
+>
+> **<https://github.com/zzzprojectpage/P100-Strata-Special-Kernels>**
+>
+> Strata 引擎归功于 [Niko1221/Strata](https://github.com/Niko1221/Strata)(引擎与 Qwen4 `q4_lite` 支持),NemoChonk 支持归功于 [RubenTorney/Strata](https://github.com/RubenTorney/Strata)。上游数据测自一台 125 GiB 内存的机器,32 GB 宿主机上大部分条目跑不动——可行性对照见 `docker/README-Docker.md` 的「32 GB 内存宿主机的可行性」。
 
 ## `nemochonk-95b-ud-q4-k-xl/` - Mistral 5 NemoChonk Nano 95B `UD-Q4_K_XL` on Tesla P100 (`sm_60`)
 
