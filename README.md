@@ -1,5 +1,24 @@
 # Strata on one Tesla P100 (16 GB) + 32 GB RAM: Docker image, kernels and patches
 
+## 这个仓库是干什么的
+
+**构建一个能在 Tesla P100(sm_60)上直接跑的 Strata Docker 镜像。** 上游官方 Strata 项目([Niko1221/Strata](https://github.com/Niko1221/Strata))的 Docker 镜像对 P100 支持得不够好,本仓库就是补这块的。
+
+上游 Docker 走「预编译引擎组件包」路线——`tools/docker/Dockerfile` 开头写明 **nothing is compiled on the user's side**,镜像里装的是上游预先编好的引擎包,用户侧不编译任何 CUDA 代码。这对 P100 是两层缺口:
+
+| | 上游 Strata Docker | 本仓库 |
+|---|---|---|
+| 默认镜像 | `ghcr.io/niko1221/strata:0.2.20-cuda13`,`archs` = `75;86;89;120`,**不含 sm_60** | `nvidia/cuda:12.9.1` + `CMAKE_CUDA_ARCHITECTURES=60` |
+| cuda12 镜像 | `archs` 含 60,P100 **能跑**,但里面只有上游原生 kernel | 五个**打了 P100 补丁**的引擎树现场编译 |
+| P100 专用优化 | 缺——sm_60 HFMA2 / PRMT / XMAD kernel、Q8_P GEMV、FP16 trunk 存储等都没有 | 全部编进镜像 |
+| 想用上 sm_60 得做什么 | 改 `Dockerfile.src` 的 `CUDA_IMAGE` + `CUDA_ARCHITECTURES` 从零编一遍 | 拉镜像 + 挂载模型数据 |
+
+一句话:**上游的 cuda12 镜像让 P100「能跑」,本仓库让 P100「跑得好」。**
+
+镜像由 GitHub Actions 自动构建并推到 `ghcr.io/yvaine2007/strata-p100:latest`;配好 secrets 后还会自动同步一份到阿里云 ACR(国内拉取快,地址形如 `registry.<region>.aliyuncs.com/<namespace>/strata-p100`)。
+
+构建步骤、镜像内布局、路径改写、32 GB 内存宿主机的可行性等细节见 **[docker/README-Docker.md](docker/README-Docker.md)**。
+
 ## 我的测试环境(Docker 镜像,实测参考)
 
 - **GPU:** Tesla P100 16 GB(sm_60,无 dp4a / tensor core)
