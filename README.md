@@ -54,7 +54,7 @@
 | `Qwen4-35B-A3B-Gyro-L-fast-noPLE.gguf` | 15.01 GiB | Gyro-L 权重,解码更快的版本;使用相同的 n-gram 表 |
 | `Qwen4-35B-A3B-Gyro-M-fast-noPLE.gguf` | 10.64 GiB | Gyro-M 权重,解码更快的版本;使用相同的 n-gram 表 |
 | `Qwen4-35B-A3B-Q8_0-PLE.gguf` | 20.27 GiB | n-gram(PLE)表 |
-| `Qwen4-35B-A3B-AP-Q4_K_XL.gguf` | 41.78 GiB | AP 权重,体积更小,单文件已包含全部 n-gram 表内容 |
+| `Qwen4-35B-A3B-AP-Q4_K_XL.gguf` | 41.78 GiB | AP 权重 + 内嵌 n-gram 表(21.51 + 20.27 GiB),单文件完整,无需另配表 |
 | `Qwen4-35B-A3B-AP-Q4_K_XL-noPLE.gguf` | 21.51 GiB | AP 权重,不含表;需配合表加载 |
 | `Qwen4-35B-A3B-AP-Q4_K_XL-fast-noPLE.gguf` | 21.09 GiB | AP 权重,解码更快、体积略小;需配合 n-gram 表加载 |
 | `Qwen4-35B-A3B-AP-Q3_K_XL-fast-noPLE.gguf` | 17.97 GiB | AP 权重,最小的文件、解码快;需配合 n-gram 表加载 |
