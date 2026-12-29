@@ -84,7 +84,7 @@
 | 模型 | 量化 / 格式 | 显存占用 | 加载时间 | 生成速度 | 所用 run JSON / 改动 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `nemochonk-ncx`(NemoChonk-Nano-95B-A7B-Preview) | `.strata` v3.1 `Compact.strata`(38.15 GB,SHA256 `27d479070590101277acbeed0efdc0c525b0ee06bbc5b14d464e208560a60812`) | trunk + KV 驻留 P100 16 GB;experts 走 ncx RAM 分层(pinned ~2 GiB + pageable 溢出,按空闲 RAM 自适应) | ~100 s | **32–34 tok/s**(temp=1.0) | 数据卷 `run/nemochonk-ncx/nemochonk-ncx.json`(`--ctx 65536`、args 加 `--vision`;llama-swap 条目已固化进镜像) | expert cache 命中 82.8% / 91.3%;Reasoning 折叠、OpenAI + Anthropic 端点、干净退出、看图(in-process vision)与 64K 上下文均验证通过 |
-| `nemochonk-gyro-s`(NemoChonk-Nano-95B-A7B-Gyro-S) | trellis GGUF `NemoChonk-Nano-95B-A7B-Gyro-S.gguf`(21.61 GiB,TQ2_T/TQK6/TQK7/TQP5..7) | trunk + KV 驻留 P100 16 GB(实占 15.54 GiB / PLAN 15.89);experts 62% VRAM(9007/14336 热槽)+ CPU experts 自动启用(host link 2.6 GB/s,8 线程 AVX2),pinned 18.38 GiB | ~75 s | **~12 tok/s**(temp=1.0) | 数据卷 `run/nemochonk-gyro-s/nemochonk-gyro-s.json`(`--ctx 65536`;种子 `my-json/docker/`;llama-swap 条目已固化进镜像) | 质量 3/3(纠缠解释/五言绝句/17×23);比 Compact 慢 ~3 倍;实验/备用条目 |
+| `nemochonk-gyro-s`(NemoChonk-Nano-95B-A7B-Gyro-S) | trellis GGUF `NemoChonk-Nano-95B-A7B-Gyro-S.gguf`(21.61 GiB,TQ2_T/TQK6/TQK7/TQP5..7) | trunk + KV 驻留 P100 16 GB(实占 15.54 GiB / PLAN 15.89);experts 62% VRAM(9007/14336 热槽)+ CPU experts 自动启用(host link 2.6 GB/s,8 线程 AVX2),pinned 18.38 GiB | ~75 s | **~12 tok/s**(temp=1.0) | 数据卷 `run/nemochonk-gyro-s/nemochonk-gyro-s.json`(`--ctx 65536`;llama-swap 条目已固化进镜像) | 质量 3/3(纠缠解释/五言绝句/17×23);比 Compact 慢 ~3 倍;实验/备用条目 |
 
 ### `nemochonk-ncx`:NemoChonk Nano 95B A7B Preview(`.strata` v3.1 + ncx 引擎)—— 32 GB 实测可跑
 
@@ -132,7 +132,7 @@ host link 2.6 GB/s),但可用且质量有保障。
   /mnt/models/strata-data/models/NemoChonk-Nano-95B-A7B-Gyro-GGUF && mv <旧路径> <新目录>/`。
   tokenizer 复用 `models/NemoChonk-Nano-95B-A7B-Preview-GGUF/tokenizer/`(Phase 0 已验证通用)。
 - **部署**:run JSON 放数据卷 `run/nemochonk-gyro-s/nemochonk-gyro-s.json`(镜像更新不丢);
-  种子在 `my-json/docker/nemochonk-gyro-s.json`(`mkdir -p run/nemochonk-gyro-s` 后拷过去);
+  先 `mkdir -p run/nemochonk-gyro-s` 再把 JSON 拷过去;
   llama-swap 条目 `nemochonk-gyro-s` 已固化进镜像。run JSON 关键字段:`exe`/`cwd` →
   `/opt/strata/src/engine/nemochonk-gyro1/build-ncx-sm60`、`arch: "nemochonk"`、`args` 为
   `--model <Gyro-S.gguf>` + `--ctx 65536`、`sampling` temp 1.0 / top_p 1.0 / min_p 0.005。
@@ -197,9 +197,9 @@ GGUF / `.strata` pack)。本仓库 P100 是 CUDA lane,跑 Gyro-S 的是 `Dockerf
 日后想跟上游 0.2.44:不能直接换二进制,需把 gyro1 的 trellis 补丁(`ncx_iq_*.cuh` 的 TQ
 分支 + `ncx_pack.cpp` 的 state_bits/prism 解析)rebase 上去。
 
-### my-json:Qwen3.8 / Qwen4 共 14 个条目 —— 全部实测加载正常
+### Qwen3.8 / Qwen4 共 14 个 run JSON 条目 —— 全部实测加载正常
 
-把旧主机的 14 个 run JSON 转进数据卷(转换与验证脚本见 `my-json/README-转换说明.md`),
+把旧主机的 14 个 run JSON 转进数据卷,
 `gyro-m-64k-mtp` 等 14 个 key 全部实测加载正常、drafter 无降级。**一个坑**:q38 条目 
 `--expert-profile` 指向的 `qwen38-data/expert-profile.bin`,若文件头不是 `STRP` 魔数,引擎直接
 硬退(`read_expert_profile: ... does not start with STRP`);此文件被 9 个 q38 key 共享,可从旧主机 

@@ -2,3 +2,6 @@
 # strips __pycache__, this keeps them out of the repo.
 __pycache__/
 *.pyc
+
+# User's own local run-JSON examples; intentionally not published.
+my-json/
