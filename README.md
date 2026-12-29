@@ -19,6 +19,20 @@
 
 构建步骤、镜像内布局、路径改写、32 GB 内存宿主机的可行性等细节见 **[docker/README-Docker.md](docker/README-Docker.md)**。
 
+### 上游镜像完全没有的 nemochonk 系列
+
+上面那张表说的是 kernel 层面的差距,还有一层在**模型系列**:本镜像支持 **NemoChonk** 系列,上游 Docker 镜像**完全不支持**——不是支持得不好,是上游源码里根本没有这个词。`git grep -i nemochonk -- engine/qwen4` 把 `third_party/` 也算上,**0 命中**;上游自己的模型家族注册表 `terminal/setup.py` 的 `FAMILIES` 只有 qwen / swift / coder / unsloth / gyro / nvfp4,其中那个 `"gyro"` 是 **Qwen3.8-Flash-Next (Gyro)** 的量化档,与 NemoChonk 无关。
+
+镜像为此编了**三套** nemochonk 引擎(三处都带 `-DCMAKE_CUDA_ARCHITECTURES=60`),对应 llama-swap 里的 4 个条目:
+
+| llama-swap 条目 | 引擎树 | 构建 target | 模型 |
+|---|---|---|---|
+| `nemochonk-q4` / `nemochonk-q8` | `engine/nemochonk`(RubenTorney Strata fork) | `strata-nemochonk` | NemoChonk Nano 95B UD-Q4_K_XL / UD-Q8_K_XL |
+| `nemochonk-ncx` | `engine/nemochonk-0.2.42` | `ncx` | Compact.strata v3.1 pack(cleanroom IQ2/IQ3 codec) |
+| `nemochonk-gyro-s` | `engine/nemochonk-gyro1`(agentionai/Strata v0.2.40-gyro1) | `ncx` | Gyro-S trellis GGUF(TQ2_T / TQK6 / TQK7 / TQP5..7) |
+
+`engine/nemochonk-gyro1` 是 **trellis 量化 Gyro GGUF 的唯一运行时**,`nemochonk-0.2.42` 那套没有这些 codec,三个引擎名的区别见下文「引擎辨析」一节。Gyro-S 的 21.6 GiB 包在 P100 上实测加载 ~75 s、decode ~12 tok/s,详见 `nemochonk-gyro-s` 一节。**Gyro-M 的 trellis 包还没接进镜像**:引擎已经就位,补一个 run JSON 加一条 llama-swap 条目即可。
+
 ## 我的测试环境(Docker 镜像,实测参考)
 
 - **GPU:** Tesla P100 16 GB(sm_60,无 dp4a / tensor core)
